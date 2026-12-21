@@ -58,18 +58,18 @@ M5/M6/M7 are parallelizable where noted.
 - Acceptance: present examples/basic.md in iTerm2/WezTerm/Kitty/Ghostty; pytest +
   ruff green; acceptance script exits 0
 
-## M2 — Style system — Status: implementing  (size: M)
+## M2 — Style system — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M2.md)
 
-- [ ] `Style` dataclass + TOML loader: search order, `extends` recursion, deep-merge,
+- [x] `Style` dataclass + TOML loader: search order, `extends` recursion, deep-merge,
       strict validation errors (FR-STYLE-01..03,06)
-- [ ] Builtins: `default`, `dark-lead`, `tech` (FR-STYLE-04)
-- [ ] `tpres style list|show|new` CLI (FR-STYLE-05)
-- [ ] Style-driven palette/margins/transition defaults wired into renderer;
+- [x] Builtins: `default`, `dark-lead`, `tech` (FR-STYLE-04)
+- [x] `tpres style list|show|new` CLI (FR-STYLE-05)
+- [x] Style-driven palette/margins/transition defaults wired into renderer;
       frontmatter `style:` + CLI `--style` selection (FR-STYLE-07)
-- [ ] Tests: merge/extends unit tests; golden render changes with style; bad key error
+- [x] Tests: merge/extends unit tests; golden render changes with style; bad key error
 - Acceptance: `tpres style new` scaffolds; golden test proves style effect
 
-## M3 — Animation timeline + transitions — Status: pending  (size: L)
+## M3 — Animation timeline + transitions — Status: implementing  (size: L)
 
 - [ ] `Timeline`/easing/drift-free scheduler ≥30 fps (FR-ANIM-01)
 - [ ] Transitions: cut/fade/wipe/slide-left/black/white; style default; per-slide

@@ -1,8 +1,8 @@
 """tpres command-line interface.
 
-`present` is live as of M1. Remaining subcommands are stubbed until their
-milestone lands (see docs/PLAN.md): edit (M9), export/play (M8), style (M2),
-diag (M5, M7), lint (M9).
+Live: `present` (M1) and `style list|show|new` (M2, FR-STYLE-05). Remaining
+subcommands are stubbed until their milestone lands (see docs/PLAN.md):
+edit (M9), export/play (M8), diag (M5, M7), lint (M9).
 
 Exit codes (FR-CLI-02): 0 success; 1 runtime error (deck/style/terminal);
 2 usage error (argparse default).
@@ -64,6 +64,7 @@ def cmd_present(args: argparse.Namespace) -> int:
     """Present a deck interactively (FR-CLI-01, FR-NAV-*)."""
     from tpres.deck.parser import parse_deck
     from tpres.present.session import Session
+    from tpres.style.model import StyleError
 
     deck = parse_deck(args.deck)
     for diagnostic in deck.diagnostics:
@@ -74,14 +75,46 @@ def cmd_present(args: argparse.Namespace) -> int:
     # FR-PARSE-10: a deck with errors still presents (placeholder slides);
     # FR-CLI-02: the run then exits 1 to signal the runtime error.
     had_errors = bool(deck.errors)
+    # FR-STYLE-07: CLI --style overrides the deck frontmatter style.
     style_name = args.style or deck.style or "default"
     try:
         session = Session(deck, style_name=style_name)
-        session.run()
+    except StyleError as exc:  # unknown/invalid style: lists available names
+        print(f"tpres: style error: {exc}", file=sys.stderr)
+        return 1
     except OSError as exc:  # terminal problems are runtime errors (FR-CLI-02)
         print(f"tpres: terminal error: {exc}", file=sys.stderr)
         return 1
+    try:
+        session.run()
+    except OSError as exc:
+        print(f"tpres: terminal error: {exc}", file=sys.stderr)
+        return 1
     return 1 if had_errors else 0
+
+
+def cmd_style(args: argparse.Namespace) -> int:
+    """Manage style templates: list / show / new (FR-STYLE-05)."""
+    from tpres.style import loader
+    from tpres.style.model import StyleError
+
+    try:
+        if args.style_command == "list":
+            for name in loader.available_styles():
+                print(name)
+            return 0
+        if args.style_command == "show":
+            style = loader.load_style(args.name)
+            print(loader.style_to_toml(style), end="")
+            return 0
+        if args.style_command == "new":
+            path = loader.scaffold_style(args.name, base=args.base)
+            print(f"tpres: created {path}")
+            return 0
+    except StyleError as exc:
+        print(f"tpres: {exc}", file=sys.stderr)
+        return 1
+    return 2  # unreachable: argparse enforces the style subcommand choices
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "present":
         return cmd_present(args)
+    if args.command == "style":
+        return cmd_style(args)
     print(f"tpres {args.command}: not implemented yet (see docs/PLAN.md)", file=sys.stderr)
     return 2
 

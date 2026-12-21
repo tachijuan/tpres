@@ -1,9 +1,12 @@
 """Static slide rendering: elements → Canvas (FR-RENDER-01,08,09,10).
 
 Turns a parsed :class:`~tpres.deck.model.Slide` into a fully painted canvas
-including the status bar (FR-NAV-04). Animations (M3) and image protocols
-(M5) layer on top of this static renderer; images and diagrams currently draw
-placeholder boxes (FR-DIAGRAM-05-style graceful degradation).
+including the status bar (FR-NAV-04). Palette, margins, and the title font come
+from the style system (M2, FR-STYLE-*): the renderer consumes a validated
+:class:`~tpres.style.model.Style` and never raw TOML (FR-STYLE-06). Animations
+(M3) and image protocols (M5) layer on top of this static renderer; images and
+diagrams currently draw placeholder boxes (FR-DIAGRAM-05-style graceful
+degradation).
 """
 
 from __future__ import annotations
@@ -15,8 +18,12 @@ from tpres.canvas.cell import RGB, Attrs, TextStyle
 from tpres.deck.model import Deck, Element, ElementKind, Slide
 from tpres.render.layout import content_area, percent_rect, split_placed
 from tpres.render.text import HighlightHook, highlight_lines, render_figlet, wrap_spans, wrap_text
+from tpres.style.loader import load_style
+from tpres.style.model import Style
 
-# Default palette until the style system lands (M2, FR-STYLE-*).
+# Baseline palette — identical to the builtin "default" style (FR-STYLE-04).
+# Kept as module constants for backward compatibility; the Style object is
+# the source of truth for rendering (FR-STYLE-06).
 ACCENT: RGB = (0x5F, 0xAF, 0xD7)
 CODE_FG: RGB = (0xAF, 0xD7, 0xFF)
 PLACEHOLDER_FG: RGB = (0x9E, 0x9E, 0x9E)
@@ -27,38 +34,88 @@ STATUS_BG: RGB = (0xAF, 0xD7, 0xFF)
 
 @dataclass
 class RenderOptions:
-    """Tunable rendering knobs (style-overridable in M2)."""
+    """Tunable rendering knobs; ``None`` defers to the style (FR-STYLE-07)."""
 
-    margin: int = 2
-    title_font: str = "standard"
+    margin: int | None = None
+    title_font: str | None = None
     highlight: HighlightHook | None = None
-    status_bar: bool = True
-    gap: int = 1
+    status_bar: bool | None = None
+    gap: int | None = None
+
+
+@dataclass(frozen=True)
+class _Effective:
+    """RenderOptions values after style resolution."""
+
+    margin: int
+    gap: int
+    title_font: str
+    status_bar: bool
 
 
 @dataclass
 class SlideRenderer:
-    """Renders slides deterministically at a fixed virtual size (NFR-05)."""
+    """Renders slides deterministically at a fixed virtual size (NFR-05).
+
+    Without an explicit *style*, the builtin ``default`` style is used
+    (FR-STYLE-04); :class:`~tpres.present.session.Session` resolves the deck's
+    style (FR-STYLE-07) and passes it in.
+    """
 
     width: int
     height: int
     options: RenderOptions = field(default_factory=RenderOptions)
+    style: Style | None = None
+
+    def __post_init__(self) -> None:
+        style = self.style if self.style is not None else load_style("default")
+        self.style = style
+        palette = style.palette
+        self._background = palette.background
+        self._text_fg = palette.text
+        self._heading_fg = palette.heading
+        self._accent = palette.accent
+        self._code_fg = palette.code
+        self._placeholder_fg = palette.placeholder
+        self._error_fg = palette.error
+        self._status_fg = palette.status_fg
+        self._status_bg = palette.status_bg
+        options = self.options
+        layout = style.layout
+        self._effective = _Effective(
+            margin=options.margin if options.margin is not None else layout.margin,
+            gap=options.gap if options.gap is not None else layout.gap,
+            title_font=options.title_font or style.typography.title_font,
+            status_bar=(
+                options.status_bar if options.status_bar is not None else layout.status_bar
+            ),
+        )
 
     def render(self, deck: Deck, slide: Slide, index: int, style_name: str = "default") -> Canvas:
-        canvas = Canvas(self.width, self.height)
-        area = content_area(self.width, self.height, margin=self.options.margin)
+        canvas = Canvas(self.width, self.height, bg=self._background)
+        if self._background is not None:
+            canvas.fill(" ", TextStyle(bg=self._background))
+        area = content_area(self.width, self.height, margin=self._effective.margin)
         if slide.placeholder is not None:
             self._render_placeholder(canvas, slide, area)
         else:
             self._render_elements(canvas, slide, area)
-        if self.options.status_bar:
+        if self._effective.status_bar:
             self._render_status_bar(canvas, deck, slide, index, style_name)
         return canvas
 
     # -- internals ---------------------------------------------------------
 
+    def _on_bg(self, style: TextStyle) -> TextStyle:
+        """Apply the style background to blits that do not set their own bg."""
+        if self._background is None or style.bg is not None:
+            return style
+        return TextStyle(
+            fg=style.fg, bg=self._background, attrs=style.attrs, truecolor=style.truecolor
+        )
+
     def _render_placeholder(self, canvas: Canvas, slide: Slide, area) -> None:
-        style = TextStyle(fg=ERROR_FG)
+        style = self._on_bg(TextStyle(fg=self._error_fg))
         title = " slide parse error "
         box_w = min(area.w, max(len(title) + 4, 40))
         canvas.blit_box(
@@ -77,7 +134,7 @@ class SlideRenderer:
             loc,
             area.x + (area.w - len(loc)) // 2,
             area.y + 2,
-            TextStyle(fg=PLACEHOLDER_FG),
+            self._on_bg(TextStyle(fg=self._placeholder_fg)),
         )
 
     def _render_elements(self, canvas: Canvas, slide: Slide, area) -> None:
@@ -92,30 +149,31 @@ class SlideRenderer:
             if cursor_y + height > area.y + area.h:
                 break  # clipped: overflow content is dropped (static layout)
             self._blit_element(canvas, element, area.x, cursor_y, lines)
-            cursor_y += height + self.options.gap
+            cursor_y += height + self._effective.gap
 
     def _element_lines(self, element: Element, width: int) -> list:
         """Pre-render an element into styled lines: list[(text, TextStyle)]."""
         if element.kind is ElementKind.FIGLET:
-            figlet = render_figlet(element.text, font=self.options.title_font)
+            figlet = render_figlet(element.text, font=self._effective.title_font)
             if figlet is not None:
-                style = TextStyle(fg=ACCENT, attrs=Attrs.BOLD)
+                style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
                 return [[(line, style)] for line in figlet]
-            style = TextStyle(fg=ACCENT, attrs=Attrs.BOLD)
+            style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
             return [[(line, style)] for line in wrap_text(element.text, width)]
         if element.kind is ElementKind.TEXT:
             if element.level == 1:
-                style = TextStyle(fg=ACCENT, attrs=Attrs.BOLD)
+                style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
                 return [[(line, style)] for line in wrap_text(element.text, width)]
             if element.level > 0:
-                style = TextStyle(attrs=Attrs.BOLD)
+                style = TextStyle(fg=self._heading_fg, attrs=Attrs.BOLD)
                 return [[(line, style)] for line in wrap_text(element.text, width)]
             if element.spans:
                 wrapped = wrap_spans(element.spans, width)
                 return [[(text, style) for text, style in runs] for runs in wrapped]
-            return [[(line, TextStyle())] for line in wrap_text(element.text, width)]
+            body = TextStyle(fg=self._text_fg)
+            return [[(line, body)] for line in wrap_text(element.text, width)]
         if element.kind is ElementKind.CODE:
-            base = TextStyle(fg=CODE_FG)
+            base = TextStyle(fg=self._code_fg)
             styled = highlight_lines(element.text, element.lang, self.options.highlight, base)
             return [[(text, style) for text, style in line] for line in styled]
         # IMAGE / DIAGRAM are measured as placeholder boxes (3 rows).
@@ -125,14 +183,14 @@ class SlideRenderer:
         if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
             label = self._placeholder_label(element)
             box_w = max(canvas.width - 2 * x - 2, 10)
-            style = TextStyle(fg=PLACEHOLDER_FG)
+            style = self._on_bg(TextStyle(fg=self._placeholder_fg))
             canvas.blit_box(x, y, box_w, len(lines) + 2, style, title=label[: box_w - 4])
             hint = "renders in a later milestone"
             canvas.blit_text(hint, x + 2, y + (len(lines) + 2) // 2, style)
             return
         for row, runs in enumerate(lines):
             for text, style in runs:
-                canvas.blit_text(text, x, y + row, style, opacity=element.opacity)
+                canvas.blit_text(text, x, y + row, self._on_bg(style), opacity=element.opacity)
 
     def _placeholder_label(self, element: Element) -> str:
         if element.kind is ElementKind.DIAGRAM:
@@ -147,11 +205,12 @@ class SlideRenderer:
         lines = self._element_lines(element, max(w, 1))[: max(h - 2, 1)]
         if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
             label = self._placeholder_label(element)
-            canvas.blit_box(x, y, max(w, 6), max(h, 3), TextStyle(fg=PLACEHOLDER_FG), title=label)
+            border = self._on_bg(TextStyle(fg=self._placeholder_fg))
+            canvas.blit_box(x, y, max(w, 6), max(h, 3), border, title=label)
             return
         for row, runs in enumerate(lines):
             for text, style in runs:
-                canvas.blit_text(text[:w], x, y + row, style, opacity=element.opacity)
+                canvas.blit_text(text[:w], x, y + row, self._on_bg(style), opacity=element.opacity)
 
     def _render_status_bar(
         self, canvas: Canvas, deck: Deck, slide: Slide, index: int, style_name: str
@@ -164,7 +223,7 @@ class SlideRenderer:
             left += f" {title} "
         style_part = f" {style_name} "
         width = canvas.width
-        style = TextStyle(fg=STATUS_FG, bg=STATUS_BG)
+        style = TextStyle(fg=self._status_fg, bg=self._status_bg)
         canvas.blit_text(" " * width, 0, canvas.height - 1, style)
         canvas.blit_text(left[: width - len(style_part) - 1], 0, canvas.height - 1, style)
         if width > len(style_part):

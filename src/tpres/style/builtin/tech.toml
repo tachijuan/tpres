@@ -1,0 +1,37 @@
+# tpres built-in style "tech" — high-contrast green-on-dark for technical
+# talks; wipe transitions by default.
+
+[meta]
+name = "tech"
+
+[palette]
+heading = "#e8e8e8"
+accent = "#00ff9c"
+code = "#7fffd7"
+placeholder = "#7d7d7d"
+error = "#ff5f5f"
+status_fg = "#001408"
+status_bg = "#00d787"
+background = "#0a0f0a"
+
+[typography]
+title_font = "standard"
+
+[layout]
+margin = 2
+gap = 1
+status_bar = true
+
+[transition]
+default = "wipe"
+duration_ms = 400
+morph_duration_ms = 500
+
+[diagram]
+width_cells = 40
+height_cells = 10
+
+[ink]
+pen = "#00ff9c"
+laser = "#ff5f5f"
+arrow = "#00d7ff"

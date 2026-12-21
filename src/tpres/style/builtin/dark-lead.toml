@@ -1,0 +1,37 @@
+# tpres built-in style "dark-lead" — dark slide background with bright,
+# high-contrast accents for lead slides in a dark room.
+
+[meta]
+name = "dark-lead"
+
+[palette]
+heading = "#f2f2f2"
+accent = "#7fd7ff"
+code = "#9ecbff"
+placeholder = "#8a8a8a"
+error = "#ff6b6b"
+status_fg = "#1a1a1a"
+status_bg = "#3a3a3a"
+background = "#121212"
+
+[typography]
+title_font = "standard"
+
+[layout]
+margin = 2
+gap = 1
+status_bar = true
+
+[transition]
+default = "fade"
+duration_ms = 450
+morph_duration_ms = 500
+
+[diagram]
+width_cells = 40
+height_cells = 10
+
+[ink]
+pen = "#ffd75f"
+laser = "#ff5f5f"
+arrow = "#7fd7ff"

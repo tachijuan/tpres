@@ -60,10 +60,16 @@ class AnimSpec:
 
 @dataclass(frozen=True)
 class Transition:
-    """Slide transition (FR-PARSE-05: transition/dur)."""
+    """Slide transition (FR-PARSE-05: transition/dur).
+
+    ``explicit`` marks a transition set by an author directive or per-slide
+    frontmatter; the style's default transition applies only to non-explicit
+    slides (FR-ANIM-02, resolved in M2).
+    """
 
     name: str = "cut"
     dur_ms: int | None = None
+    explicit: bool = False
 
 
 @dataclass(frozen=True)

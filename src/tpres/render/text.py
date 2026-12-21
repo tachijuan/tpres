@@ -124,13 +124,15 @@ def render_figlet(text: str, font: str = "standard") -> list[str] | None:
 
     Returns the figlet lines, or ``None`` when rendering fails — callers fall
     back to plain text (NFR-07 graceful degradation). The ``.flf`` resolution
-    order (style path → ~/.config/tpres/fonts → system) lands with styles in
-    M2; until then pyfiglet's bundled fonts are used.
+    order (style-specified path → ``~/.config/tpres/fonts/`` → bundled/system)
+    is applied by :func:`tpres.style.loader.resolve_figlet_font` (M2).
     """
     try:
         import pyfiglet
 
-        rendered = pyfiglet.figlet_format(text, font=font)
+        from tpres.style.loader import resolve_figlet_font
+
+        rendered = pyfiglet.figlet_format(text, font=resolve_figlet_font(font))
     except Exception:
         return None
     lines = rendered.splitlines()

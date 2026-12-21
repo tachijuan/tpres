@@ -249,11 +249,15 @@ def _apply_slide_key(
                 f"{', '.join(TRANSITIONS)}, tte:<name>)",
             )
         else:
-            slide.transition = Transition(name=value, dur_ms=slide.transition.dur_ms)
+            slide.transition = Transition(name=value, dur_ms=slide.transition.dur_ms, explicit=True)
     elif key == "dur":
         duration = _parse_duration(value, directive, diagnostics)
         if duration is not None:
-            slide.transition = Transition(name=slide.transition.name, dur_ms=duration)
+            slide.transition = Transition(
+                name=slide.transition.name,
+                dur_ms=duration,
+                explicit=slide.transition.explicit,
+            )
     elif key == "notes":
         slide.notes = Notes(text=value)
     elif key == "skip":

@@ -20,10 +20,12 @@ from dataclasses import dataclass, field
 
 from tpres.canvas.canvas import Canvas
 from tpres.canvas.cell import RGB, Cell, TextStyle
-from tpres.deck.model import Deck
+from tpres.deck.model import Deck, Slide, Transition
 from tpres.present.input import KeyDecoder, RawInput
 from tpres.present.keymap import action_for_key
 from tpres.render.slide import RenderOptions, SlideRenderer
+from tpres.style.loader import load_style
+from tpres.style.model import Style
 
 ALT_SCREEN_ON = "\x1b[?1049h\x1b[?25l"  # alt screen + hide real cursor
 ALT_SCREEN_OFF = "\x1b[0m\x1b[?25h\x1b[?1049l"  # SGR reset + show cursor + leave
@@ -48,6 +50,11 @@ class Session:
     Feed key names via :meth:`feed_key` (returns ``False`` when the session
     should end) or raw bytes via :meth:`feed_bytes`. :meth:`current_canvas`
     renders the visible slide including the status bar (FR-NAV-04).
+
+    The deck's style (FR-STYLE-07: frontmatter ``style:``, overridden by the
+    ``--style`` CLI flag baked into *style_name*) is resolved to a validated
+    :class:`~tpres.style.model.Style` at construction; an unknown style raises
+    :class:`~tpres.style.model.StyleNotFoundError` listing the available names.
     """
 
     deck: Deck
@@ -56,6 +63,7 @@ class Session:
     style_name: str = "default"
     render_options: RenderOptions = field(default_factory=RenderOptions)
 
+    style: Style = field(init=False)
     index: int = 0
     black: bool = False
     white: bool = False
@@ -69,13 +77,29 @@ class Session:
     def __post_init__(self) -> None:
         if self.deck.size is not None:
             self.width, self.height = self.deck.size  # FR-PARSE-02 virtual size
-        self._renderer = SlideRenderer(self.width, self.height, self.render_options)
+        self.style = load_style(self.style_name)
+        self._renderer = SlideRenderer(
+            self.width, self.height, self.render_options, style=self.style
+        )
 
     # -- rendering ---------------------------------------------------------
 
     @property
     def slide(self):
         return self.deck.slides[self.index]
+
+    def transition_for(self, slide: Slide) -> Transition:
+        """Resolve a slide's transition: directive beats style default (FR-ANIM-02).
+
+        The style sets the deck's default transition (``cut`` unless the style
+        overrides it); a per-slide ``transition=`` directive (explicit) wins,
+        and a per-slide ``dur=`` overrides the duration either way. M3's
+        transition engine consumes this.
+        """
+        current = slide.transition
+        name = current.name if current.explicit else self.style.transition.default
+        dur_ms = current.dur_ms if current.dur_ms is not None else self.style.transition.duration_ms
+        return Transition(name=name, dur_ms=dur_ms)
 
     def current_canvas(self) -> Canvas:
         """Render the current slide; B/W screens layer over it (FR-NAV-01)."""

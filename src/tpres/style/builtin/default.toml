@@ -1,0 +1,36 @@
+# tpres built-in style "default" — the baseline look.
+# Palette values reproduce the M1 renderer constants exactly, so this style
+# is byte-identical to pre-M2 rendering (M1 golden tests).
+
+[meta]
+name = "default"
+
+[palette]
+accent = "#5fafd7"
+code = "#afd7ff"
+placeholder = "#9e9e9e"
+error = "#e15c5c"
+status_fg = "#1c1c1c"
+status_bg = "#afd7ff"
+
+[typography]
+title_font = "standard"
+
+[layout]
+margin = 2
+gap = 1
+status_bar = true
+
+[transition]
+default = "cut"
+duration_ms = 500
+morph_duration_ms = 500
+
+[diagram]
+width_cells = 40
+height_cells = 10
+
+[ink]
+pen = "#ffd75f"
+laser = "#ff5f5f"
+arrow = "#5fd7ff"
