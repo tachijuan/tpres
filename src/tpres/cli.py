@@ -1,8 +1,9 @@
 """tpres command-line interface.
 
-Live: `present` (M1) and `style list|show|new` (M2, FR-STYLE-05). Remaining
-subcommands are stubbed until their milestone lands (see docs/PLAN.md):
-edit (M9), export/play (M8), diag (M5, M7), lint (M9).
+Live: `present` (M1), `style list|show|new` (M2, FR-STYLE-05), and
+`diag terminal` (M5, FR-CLI-03). Remaining subcommands are stubbed until
+their milestone lands (see docs/PLAN.md): edit (M9), export/play (M8),
+diag diagrams (M7), lint (M9).
 
 Exit codes (FR-CLI-02): 0 success; 1 runtime error (deck/style/terminal);
 2 usage error (argparse default).
@@ -93,6 +94,28 @@ def cmd_present(args: argparse.Namespace) -> int:
     return 1 if had_errors else 0
 
 
+def cmd_diag(args: argparse.Namespace) -> int:
+    """Diagnostics: `diag terminal` reports capabilities (FR-CLI-03).
+
+    Prints detected size, truecolor support, the active protocol and the
+    negotiation chain, tmux status, and ``TERM_PROGRAM``. ``diag diagrams``
+    lands with the M7 plugin system (FR-DIAGRAM-06).
+    """
+    if args.what == "terminal":
+        from tpres.gfx.detect import PROTOCOL_CHAIN, detect_gfx
+
+        gfx = detect_gfx()
+        print(f"size: {gfx.width}x{gfx.height}")
+        print(f"truecolor: {'yes' if gfx.truecolor else 'no (256-color)'}")
+        print(f"protocol: {gfx.protocol}" + (" (forced by TPRES_GFX)" if gfx.forced else ""))
+        print(f"protocol chain: {' -> '.join(PROTOCOL_CHAIN)}")
+        print(f"tmux: {'yes (passthrough wrapping on)' if gfx.tmux else 'no'}")
+        print(f"TERM_PROGRAM: {gfx.term_program or '(unset)'}")
+        return 0
+    print("tpres diag diagrams: arrives in M7 (see docs/PLAN.md)", file=sys.stderr)
+    return 0
+
+
 def cmd_style(args: argparse.Namespace) -> int:
     """Manage style templates: list / show / new (FR-STYLE-05)."""
     from tpres.style import loader
@@ -124,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_present(args)
     if args.command == "style":
         return cmd_style(args)
+    if args.command == "diag":
+        return cmd_diag(args)
     print(f"tpres {args.command}: not implemented yet (see docs/PLAN.md)", file=sys.stderr)
     return 2
 

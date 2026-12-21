@@ -17,8 +17,20 @@ from dataclasses import dataclass, field
 from tpres.anim.morph import ElementPlacement
 from tpres.canvas.canvas import Canvas, Rect
 from tpres.canvas.cell import RGB, Attrs, TextStyle, blend
+from tpres.canvas.image import (
+    CELL_H_PX,
+    CELL_W_PX,
+    ImageCache,
+    RasterImage,
+    composite_opacity,
+    crop_raster,
+    fit_cells,
+    scale_raster,
+)
 from tpres.deck.model import Deck, Element, ElementKind, Slide
-from tpres.render.layout import content_area, percent_rect, split_placed
+from tpres.gfx.halfblock import rasterize_halfblock
+from tpres.gfx.protocol import get_protocol
+from tpres.render.layout import ContentArea, content_area, percent_rect, split_placed
 from tpres.render.text import HighlightHook, highlight_lines, render_figlet, wrap_spans, wrap_text
 from tpres.style.loader import load_style
 from tpres.style.model import Style
@@ -120,14 +132,24 @@ class SlideRenderer:
     Without an explicit *style*, the builtin ``default`` style is used
     (FR-STYLE-04); :class:`~tpres.present.session.Session` resolves the deck's
     style (FR-STYLE-07) and passes it in.
+
+    *protocol* selects the image path (FR-RENDER-03): ``halfblock`` (default)
+    rasterizes images into cells; ``iterm2``/``kitty``/``sixel`` additionally
+    store payload references for the frame serializer. *truecolor* degrades
+    SGR colors to 256 approximations (FR-RENDER-02).
     """
 
     width: int
     height: int
     options: RenderOptions = field(default_factory=RenderOptions)
     style: Style | None = None
+    protocol: str = "halfblock"
+    truecolor: bool = True
 
     def __post_init__(self) -> None:
+        self._payload_protocol = get_protocol(self.protocol)
+        self._truecolor = self.truecolor
+        self._image_cache = ImageCache()
         style = self.style if self.style is not None else load_style("default")
         self.style = style
         palette = style.palette
@@ -152,7 +174,7 @@ class SlideRenderer:
         )
 
     def render(self, deck: Deck, slide: Slide, index: int, style_name: str = "default") -> Canvas:
-        canvas = Canvas(self.width, self.height, bg=self._background)
+        canvas = Canvas(self.width, self.height, bg=self._background, truecolor=self._truecolor)
         if self._background is not None:
             canvas.fill(" ", TextStyle(bg=self._background))
         area = content_area(self.width, self.height, margin=self._effective.margin)
@@ -181,7 +203,7 @@ class SlideRenderer:
         space, so revealed content never jumps (deterministic, NFR-05).
         """
         reveals = reveals or {}
-        canvas = Canvas(self.width, self.height, bg=self._background)
+        canvas = Canvas(self.width, self.height, bg=self._background, truecolor=self._truecolor)
         if self._background is not None:
             canvas.fill(" ", TextStyle(bg=self._background))
         area = content_area(self.width, self.height, margin=self._effective.margin)
@@ -204,6 +226,22 @@ class SlideRenderer:
                 )
             cursor_y = area.y
             for i, element in flow:
+                if element.kind is ElementKind.IMAGE:
+                    placement = self._flow_place(element, area, cursor_y)
+                    if placement is not None:
+                        img, ix, iy, iw, ih = placement
+                        self._draw_image(
+                            canvas,
+                            element,
+                            img,
+                            ix,
+                            iy,
+                            iw,
+                            ih,
+                            progress=reveals.get(i, 1.0),
+                        )
+                        cursor_y += ih + self._effective.gap
+                        continue
                 lines = self._element_lines(element, area.w)
                 height = len(lines)
                 if cursor_y + height > area.y + area.h:
@@ -238,6 +276,13 @@ class SlideRenderer:
             if element.rect is not None:
                 rects[index] = percent_rect(element.rect, area)  # type: ignore[arg-type]
                 continue
+            if element.kind is ElementKind.IMAGE:
+                placement = self._flow_place(element, area, cursor_y)
+                if placement is not None:
+                    _, ix, iy, iw, ih = placement
+                    rects[index] = Rect(ix, iy, iw, ih)
+                    cursor_y += ih + self._effective.gap
+                    continue
             lines = self._element_lines(element, area.w)
             height = len(lines)
             if cursor_y + height > area.y + area.h:
@@ -297,6 +342,13 @@ class SlideRenderer:
             self._render_element(canvas, element, rect.x, rect.y, rect.w, rect.h)
         cursor_y = area.y
         for element in flow:
+            if element.kind is ElementKind.IMAGE:
+                placement = self._flow_place(element, area, cursor_y)
+                if placement is not None:
+                    img, ix, iy, iw, ih = placement
+                    self._draw_image(canvas, element, img, ix, iy, iw, ih)
+                    cursor_y += ih + self._effective.gap
+                    continue
             lines = self._element_lines(element, area.w)
             height = len(lines)
             if cursor_y + height > area.y + area.h:
@@ -369,6 +421,95 @@ class SlideRenderer:
         alt = element.image_alt or "image"
         return f" {alt} ({name}) "[:60]
 
+    # -- images (FR-RENDER-05) ------------------------------------------------
+
+    def _flow_place(
+        self, element: Element, area: ContentArea, cursor_y: int
+    ) -> tuple[RasterImage, int, int, int, int] | None:
+        """Place a flow-positioned image; None when it degrades to a placeholder.
+
+        FR-RENDER-05 default: an image with no ``x/y/w/h`` directives is
+        centered (horizontally within the content area, vertically within its
+        flow slot), aspect-preserved (``fit=contain``), and clamped to the
+        slide.
+        """
+        box_h = max(area.y + area.h - cursor_y, 1)
+        return self._place_image(element, area.x, cursor_y, area.w, box_h)
+
+    def _place_image(
+        self, element: Element, box_x: int, box_y: int, box_w: int, box_h: int
+    ) -> tuple[RasterImage, int, int, int, int] | None:
+        """Scale *element*'s image into a ``box_w``×``box_h`` cell box.
+
+        Returns ``(scaled_raster, x, y, w_cells, h_cells)`` or ``None`` when
+        the image cannot be decoded — the caller then draws the placeholder
+        box (NFR-07 graceful degradation). Sizing is directive-driven:
+        ``fit=contain|cover|stretch`` over the box (FR-RENDER-05).
+        """
+        if element.image_path is None:
+            return None
+        img = self._image_cache.get(element.image_path)
+        if img is None:
+            return None
+        box_w = max(box_w, 1)
+        box_h = max(box_h, 1)
+        fit = element.fit or "contain"
+        if fit == "cover":
+            scale = max(box_w * CELL_W_PX / img.width, box_h * CELL_H_PX / img.height)
+            scaled = scale_raster(
+                img, max(1, round(img.width * scale)), max(1, round(img.height * scale))
+            )
+            crop_x = (scaled.width - box_w * CELL_W_PX) // 2
+            crop_y = (scaled.height - box_h * CELL_H_PX) // 2
+            scaled = crop_raster(scaled, crop_x, crop_y, box_w * CELL_W_PX, box_h * CELL_H_PX)
+            return scaled, box_x, box_y, box_w, box_h
+        off_x, off_y, w_cells, h_cells = fit_cells(img.width, img.height, box_w, box_h, fit)
+        scaled = scale_raster(img, w_cells * CELL_W_PX, h_cells * CELL_H_PX)
+        return scaled, box_x + off_x, box_y + off_y, w_cells, h_cells
+
+    def _draw_image(
+        self,
+        canvas: Canvas,
+        element: Element,
+        img: RasterImage,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        progress: float = 1.0,
+    ) -> None:
+        """Paint a placed image: raster cells always, payload when protocol.
+
+        The half-block raster is written into the canvas cells unconditionally
+        — it is the degradation path when the terminal ignores the payload
+        (NFR-07) and the tweenable representation Magic Move animates
+        (FR-ANIM-04: moving images tween boxes smoothly). On iterm2/kitty/
+        sixel an additional payload reference is stored for the frame
+        serializer (FR-RENDER-03), with the entrance opacity baked in so all
+        paths fade identically (FR-ANIM-03).
+        """
+        if progress <= 0.0:
+            return
+        opacity = element.opacity
+        effect = _entrance_effect(element)
+        if effect is not None and progress < 1.0:
+            # slide-in travels; fade-in and typewriter ramp opacity (the
+            # typewriter character reveal has no per-glyph meaning for a
+            # raster — it degrades to a fade, NFR-07).
+            if effect == "slide-in":
+                x += round((1.0 - progress) * SLIDE_IN_COLUMNS)
+            else:
+                opacity *= max(progress, 0.0)
+        base = self._background or (0, 0, 0)
+        rows = rasterize_halfblock(img, w, h, base=base, opacity=opacity)
+        for row_offset, row in enumerate(rows):
+            for col_offset, cell in enumerate(row):
+                if canvas.in_bounds(x + col_offset, y + row_offset):
+                    canvas.set(x + col_offset, y + row_offset, cell)
+        if self._payload_protocol is not None:
+            payload = img if opacity >= 1.0 else composite_opacity(img, opacity, base)
+            canvas.blit_image(payload, x, y, w, h, base=self._background)
+
     def _render_element(
         self,
         canvas: Canvas,
@@ -380,7 +521,24 @@ class SlideRenderer:
         progress: float = 1.0,
     ) -> None:
         lines = self._element_lines(element, max(w, 1))[: max(h - 2, 1)]
-        if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
+        if element.kind is ElementKind.IMAGE:
+            placement = self._place_image(element, x, y, max(w, 1), max(h, 1))
+            if placement is not None:
+                img, ix, iy, iw, ih = placement
+                self._draw_image(canvas, element, img, ix, iy, iw, ih, progress=progress)
+                return
+            if progress <= 0.0:
+                return
+            label = self._placeholder_label(element)
+            fg = self._placeholder_fg
+            if progress < 1.0:
+                base = self._background or (0, 0, 0)
+                fg = blend(base, fg, progress, base)
+            border = self._on_bg(TextStyle(fg=fg))
+            canvas.blit_box(x, y, max(w, 6), max(h, 3), border, title=label)
+            return
+        if element.kind is ElementKind.DIAGRAM:
+            # Diagrams stay placeholder boxes until the M7 plugin system.
             if progress <= 0.0:
                 return
             label = self._placeholder_label(element)

@@ -91,22 +91,34 @@ M5/M6/M7 are parallelizable where noted.
 - [x] Tests: matcher unit tests (explicit > hash > fade); golden morph frames
 - Acceptance: two-slide shared-id deck animates position; goldens match
 
-## M5 — Images + graphics protocols — Status: implementing  (size: L)
+## M5 — Images + graphics protocols — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M5.md)
 
-- [ ] Pillow decode/scale pipeline; `RasterImage` (FR-RENDER-05)
-- [ ] Encoders: iterm2, kitty, sixel + half-block truecolor rasterizer
-      (FR-RENDER-03)
-- [ ] Capability detection: TERM_PROGRAM heuristics, `TPRES_GFX` override, tmux
-      passthrough wrap (FR-RENDER-04, NFR-04)
-- [ ] `tpres diag terminal` (FR-CLI-03)
-- [ ] Directive-driven sizing/positioning (`w= h= fit=`); centered clamp default
-      (FR-RENDER-05)
-- [ ] Image animations: fade/box tween integration with M3/M4 timelines
-- [ ] Tests: payload-framing unit tests per encoder; forced-protocol acceptance runs
+- [x] Pillow decode/scale pipeline; `RasterImage` (FR-RENDER-05)
+      — `src/tpres/canvas/image.py` (decode/scale/crop/opacity/fit + decode cache)
+- [x] Encoders: iterm2, kitty, sixel + half-block truecolor rasterizer
+      (FR-RENDER-03) — `src/tpres/gfx/{iterm2,kitty,sixel,halfblock}.py`,
+      payload emission via `Canvas.render/diff(encoder)` + `gfx/protocol.py`
+- [x] Capability detection: TERM_PROGRAM heuristics, `TPRES_GFX` override, tmux
+      passthrough wrap (FR-RENDER-04, NFR-04) — `src/tpres/gfx/detect.py`,
+      `gfx/protocol.passthrough`
+- [x] `tpres diag terminal` (FR-CLI-03) — `cli.cmd_diag`
+- [x] Directive-driven sizing/positioning (`w= h= fit=`); centered clamp default
+      (FR-RENDER-05) — `render/slide.py` `_place_image`/`_draw_image`; also
+      fixes a pre-existing parser bug: pending directives were dropped on
+      IMAGE elements (FR-PARSE-04)
+- [x] Image animations: fade/box tween integration with M3/M4 timelines
+      — images rasterize to cells (entrance fades + morph box tweens work
+      unchanged); protocol payloads ride endpoints, mid-morph frames are
+      raster-only (FR-RENDER-06)
+- [x] Tests: payload-framing unit tests per encoder; forced-protocol acceptance runs
+      — `tests/unit/test_{image,gfx_detect,gfx_encoders,canvas_images,render_images,session_images,cli_diag}.py`,
+      `tests/acceptance/M5_graphics.py`
 - Acceptance: same deck renders acceptably under all four forced protocols on the
   starred terminals; clean degradation when a protocol is absent
+  (M5_graphics.py green headlessly; 4-terminal manual matrix = open owner item,
+  as for M1–M4)
 
-## M6 — TTE integration — Status: pending  (size: M)  (parallel with M5 after M3)
+## M6 — TTE integration — Status: implementing  (size: M)
 
 - [ ] `anim/tte.py` adapter: manual drive, region blit, failure→fade degradation
       (FR-ANIM-06)

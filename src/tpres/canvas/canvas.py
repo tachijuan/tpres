@@ -6,15 +6,27 @@ repaint), and FR-RENDER-07 (frame updates are minimal diffs: cursor motion +
 SGR batched into a single byte string per frame).
 
 The canvas is pure data: rendering produces bytes, never writes to a terminal.
-M5's Renderer decides *whether* to emit ``render()`` or ``diff()`` (e.g. full
-repaint after a protocol image payload).
+M5's Renderer (``tpres.gfx.protocol.Renderer``) decides *whether* to emit
+``render()`` or ``diff()`` (e.g. full repaint after a protocol image payload,
+FR-RENDER-06).
+
+Protocol image payloads (FR-RENDER-03): :meth:`Canvas.blit_image` stores an
+:class:`~tpres.canvas.image.ImageBlit` reference; when frames are serialized
+with a :class:`~tpres.gfx.protocol.FrameEncoder` whose protocol is not
+half-block, each stored blit also emits its protocol payload at its rect
+(after the row's cells, so the payload paints over them).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from tpres.canvas.cell import BLANK, RGB, Cell, TextStyle, blend
+from tpres.canvas.image import ImageBlit, RasterImage
+
+if TYPE_CHECKING:  # pragma: no cover — type-only, avoids an import cycle
+    from tpres.gfx.protocol import FrameEncoder
 
 
 @dataclass(frozen=True)
@@ -30,13 +42,23 @@ class Rect:
 class Canvas:
     """A width×height grid of cells with terminal-escape serialization."""
 
-    def __init__(self, width: int, height: int, bg: RGB | None = None) -> None:
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        bg: RGB | None = None,
+        truecolor: bool = True,
+    ) -> None:
         if width <= 0 or height <= 0:
             raise ValueError(f"canvas size must be positive, got {width}x{height}")
         self._width = width
         self._height = height
         self.bg = bg  # slide background color (None = terminal default)
+        # FR-RENDER-02: False degrades every SGR color to its 256-color
+        # approximation at serialization time.
+        self._truecolor = truecolor
         self._cells: list[Cell] = [BLANK] * (width * height)
+        self._images: list[ImageBlit] = []
 
     # -- geometry ---------------------------------------------------------
 
@@ -177,9 +199,53 @@ class Canvas:
         if self.in_bounds(x, y):
             self.set(x, y, Cell(char=char, fg=style.fg, bg=style.bg, attrs=style.attrs))
 
+    # -- image payloads (FR-RENDER-03/05) -----------------------------------
+
+    def blit_image(
+        self,
+        img: RasterImage,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        base: RGB | None = None,
+    ) -> None:
+        """Store a protocol image reference at the cell rect (x, y, w, h).
+
+        ARCH §3: the canvas stores the reference; the frame serializer emits
+        the protocol payload when a non-half-block encoder is active. The
+        caller is responsible for the raster cells underneath (degradation
+        path and morph tweening, FR-ANIM-04).
+        """
+        if base is None:
+            base = self.bg or (0, 0, 0)
+        self._images.append(ImageBlit(image=img, x=x, y=y, w=w, h=h, base=base))
+
+    def image_payloads(self) -> bool:
+        """True when this canvas carries protocol image payload references."""
+        return bool(self._images)
+
+    def without_image_payloads(self) -> Canvas:
+        """A copy whose image payload references are dropped (cells kept).
+
+        Magic Move uses this for mid-flight frames: the raster cells tween
+        (FR-ANIM-04 image box tweens) while payloads are re-emitted only at
+        the exact endpoints (FR-RENDER-06 keeps mid-morph diffs incremental).
+        """
+        clone = self.copy()
+        clone._images = []
+        return clone
+
+    def _images_by_row(self) -> dict[int, list[ImageBlit]]:
+        grouped: dict[int, list[ImageBlit]] = {}
+        for blit in sorted(self._images, key=lambda b: (b.y, b.x)):
+            grouped.setdefault(blit.y, []).append(blit)
+        return grouped
+
     def copy(self) -> Canvas:
-        clone = Canvas(self._width, self._height, bg=self.bg)
+        clone = Canvas(self._width, self._height, bg=self.bg, truecolor=self._truecolor)
         clone._cells = list(self._cells)
+        clone._images = list(self._images)
         return clone
 
     # -- serialization -----------------------------------------------------
@@ -192,36 +258,51 @@ class Canvas:
         ]
         return "\n".join(rows)
 
-    def render(self) -> bytes:
+    def _sgr(self, cell: Cell) -> str:
+        """Cell SGR with the canvas truecolor flag applied (FR-RENDER-02)."""
+        style = TextStyle(fg=cell.fg, bg=cell.bg, attrs=cell.attrs, truecolor=self._truecolor)
+        return style.sgr()
+
+    def render(self, encoder: FrameEncoder | None = None) -> bytes:
         """Full repaint: home cursor, then every row with batched SGR (FR-RENDER-06).
 
         Deterministic output: identical canvas ⇒ identical bytes (NFR-05).
+        With a protocol *encoder* and stored image blits, each payload is
+        emitted at its rect after its row's cells (FR-RENDER-03).
         """
         out = bytearray(b"\x1b[H")
         current = ""  # active SGR sequence, "" means "unknown/reset"
+        payloads = self._payload_rows(encoder)
         for y in range(self._height):
             out += f"\x1b[{y + 1};1H".encode()
             row_start = self._index(0, y)
             for x in range(self._width):
                 cell = self._cells[row_start + x]
-                sgr = cell.style().sgr()
+                sgr = self._sgr(cell)
                 if sgr != current:
                     out += sgr.encode()
                     current = sgr
                 char = cell.char if cell.char else " "
                 out += char.encode()
+            out += self._payload_bytes(encoder, payloads.get(y, ()))
         if current:
             out += b"\x1b[0m"
         return bytes(out)
 
-    def diff(self, prev: Canvas) -> bytes:
+    def diff(self, prev: Canvas, encoder: FrameEncoder | None = None) -> bytes:
         """Minimal update vs *prev*: cursor motion + SGR batched (FR-RENDER-07).
 
         Cells that match are skipped. A single ``bytes`` object is returned —
         one terminal write per frame. Returns ``b""`` when nothing changed.
+
+        FR-RENDER-06: when a protocol payload is present the incremental diff
+        would desync (payloads repaint cells the diff believes are stable),
+        so this degrades to a full repaint.
         """
         if prev._width != self._width or prev._height != self._height:
-            return self.render()
+            return self.render(encoder)
+        if encoder is not None and encoder.protocol is not None and self._images:
+            return self.render(encoder)
         out = bytearray()
         current = ""
         cursor_x = -1
@@ -235,7 +316,7 @@ class Canvas:
                     continue
                 if x != cursor_x or y != cursor_y:
                     out += f"\x1b[{y + 1};{x + 1}H".encode()
-                sgr = cell.style().sgr()
+                sgr = self._sgr(cell)
                 if sgr != current:
                     out += sgr.encode()
                     current = sgr
@@ -245,4 +326,18 @@ class Canvas:
                 cursor_y = y
         if out and current:
             out += b"\x1b[0m"
+        return bytes(out)
+
+    def _payload_rows(self, encoder: FrameEncoder | None) -> dict[int, list[ImageBlit]]:
+        if encoder is None or encoder.protocol is None:
+            return {}
+        return self._images_by_row()
+
+    def _payload_bytes(self, encoder: FrameEncoder | None, blits: list[ImageBlit]) -> bytes:
+        if encoder is None or not blits:
+            return b""
+        out = bytearray()
+        for blit in blits:
+            out += f"\x1b[{blit.y + 1};{blit.x + 1}H".encode()
+            out += encoder.encode_image(blit.image, blit.w, blit.h, blit.base)
         return bytes(out)

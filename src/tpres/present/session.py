@@ -40,6 +40,8 @@ from tpres.anim.transitions import is_animated, transition_frame
 from tpres.canvas.canvas import Canvas
 from tpres.canvas.cell import RGB, Cell, TextStyle
 from tpres.deck.model import Deck, Slide, Transition
+from tpres.gfx.detect import GfxSupport, detect_gfx
+from tpres.gfx.protocol import FrameEncoder, Renderer, get_protocol
 from tpres.present.input import KeyDecoder, RawInput
 from tpres.present.keymap import action_for_key
 from tpres.record.sink import FrameSink, TerminalSink
@@ -121,6 +123,9 @@ class Session:
     render_options: RenderOptions = field(default_factory=RenderOptions)
     # Injectable wall clock in milliseconds (NFR-05 determinism; tests inject).
     clock: Callable[[], float] = field(default_factory=lambda: _monotonic_ms)
+    # Terminal graphics capabilities (FR-RENDER-04); detected from the
+    # environment when not injected (tests and headless runs inject).
+    gfx: GfxSupport | None = None
 
     style: Style = field(init=False)
     index: int = 0
@@ -143,9 +148,16 @@ class Session:
     def __post_init__(self) -> None:
         if self.deck.size is not None:
             self.width, self.height = self.deck.size  # FR-PARSE-02 virtual size
+        if self.gfx is None:
+            self.gfx = detect_gfx(size=(self.width, self.height))
         self.style = load_style(self.style_name)
         self._renderer = SlideRenderer(
-            self.width, self.height, self.render_options, style=self.style
+            self.width,
+            self.height,
+            self.render_options,
+            style=self.style,
+            protocol=self.gfx.protocol,
+            truecolor=self.gfx.truecolor,
         )
         if self.deck.slides:
             self._enter_slide(0, source=None)
@@ -523,9 +535,10 @@ class Session:
         """
         write = out or _stdout_writer()
         terminal = TerminalController(write)
+        frame_renderer = Renderer(FrameEncoder(get_protocol(self.gfx.protocol), tmux=self.gfx.tmux))
         if not sys.stdin.isatty():
             # Headless smoke: first slide rendered once, no alt-screen churn.
-            write(self.current_canvas().render())
+            write(frame_renderer.draw(self.current_canvas(), None))
             return
         terminal.enter()
         sink: FrameSink = TerminalSink(write)
@@ -535,10 +548,9 @@ class Session:
                 prev: Canvas | None = None
                 while True:
                     canvas = self.current_canvas()
-                    if prev is None:
-                        sink.frame(canvas.render(), None)  # full repaint (FR-RENDER-06)
-                    else:
-                        sink.frame(None, canvas.diff(prev))  # minimal diff (FR-RENDER-07)
+                    # Full repaint at frame 0 and after any protocol image
+                    # payload; minimal diffs otherwise (FR-RENDER-06/07).
+                    sink.frame(frame_renderer.draw(canvas, prev), None)
                     prev = canvas
                     data = raw.read(timeout=self._frame_wait_s())
                     if data:

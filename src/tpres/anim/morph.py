@@ -308,7 +308,11 @@ def morph_frame(
         return b.copy()
     p = ease_in_out_cubic(t)
     base: RGB = a.bg if a.bg is not None else (0, 0, 0)
-    out = a.copy()
+    # Mid-flight frames are raster-only: protocol image payloads are dropped
+    # (FR-RENDER-06 keeps mid-morph diffs incremental) while the half-block
+    # raster cells tween exactly like any other image (FR-ANIM-04: moving
+    # images tween boxes smoothly). Payloads reappear at the exact endpoints.
+    out = a.without_image_payloads()
     blank = Cell(char=" ", fg=None, bg=None)
 
     # Clear every matched source region first, in a separate pass, so erasure

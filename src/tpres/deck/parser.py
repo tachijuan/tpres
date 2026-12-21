@@ -555,16 +555,20 @@ def _inline_to_elements(
             candidate = Path(path)
             if deck_dir is not None and not candidate.is_absolute():
                 resolved = deck_dir / candidate
-            elements.append(
-                Element(
-                    kind=ElementKind.IMAGE,
-                    image_path=resolved,
-                    image_raw=path,
-                    image_alt=alt,
-                    file=file,
-                    line=line,
-                )
+            element = Element(
+                kind=ElementKind.IMAGE,
+                image_path=resolved,
+                image_raw=path,
+                image_alt=alt,
+                file=file,
+                line=line,
             )
+            if pending_left is not None:
+                # FR-PARSE-04: a directive applies to the next block element —
+                # images are block elements too (sizing/anim/fit, FR-RENDER-05).
+                apply_element_directives(element, pending_left, diagnostics)
+                pending_left = None
+            elements.append(element)
         else:
             text_spans.append(item)  # type: ignore[arg-type]
     flush_text()
