@@ -21,5 +21,20 @@ python3.11 -m venv .venv
 .venv/bin/tpres present examples/basic.md
 ```
 
-Subcommands (landing across milestones — see `docs/PLAN.md`):
-`present`, `edit`, `export`, `play`, `style`, `diag`, `lint`.
+Subcommands: `present` (`--watch` reloads the deck on save), `edit`
+(`$EDITOR` loop, then present), `export`/`play` (asciicast v2 recordings),
+`style` (list/show/new), `diag` (terminal/diagrams), `lint`.
+
+Example decks live in `examples/`:
+
+- `basic.md` — minimal deck
+- `images.md` — image protocols and Magic Move
+- `diagrams.md` — d2/mermaid/latex/chemistry fences
+- `gallery.md` — every feature in one deck
+- `authoring.md` — multi-file decks with chained includes (`examples/fragments/`)
+
+```bash
+.venv/bin/tpres lint examples/gallery.md
+.venv/bin/tpres edit examples/authoring.md
+.venv/bin/tpres present --watch examples/authoring.md
+```

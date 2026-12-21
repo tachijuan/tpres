@@ -80,6 +80,19 @@ class Notes:
 
 
 @dataclass(frozen=True)
+class IncludeRequest:
+    """One ``tpres include=`` request found on a slide (FR-PARSE-06).
+
+    ``pattern`` is a path or glob relative to the including file's directory;
+    ``line`` is the 1-based directive line in that file (FR-EDIT-05 locations).
+    Expansion happens in :mod:`tpres.deck.includes`.
+    """
+
+    pattern: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Span:
     """A run of inline text with character styling (FR-PARSE-07)."""
 
@@ -129,6 +142,7 @@ class Slide:
     line: int = 1
     placeholder: str | None = None  # parse-failure text (FR-PARSE-10)
     from_fragment: bool = False  # came through an include (FR-PARSE-03, M9)
+    includes: list[IncludeRequest] = field(default_factory=list)  # FR-PARSE-06
 
     @property
     def title(self) -> str:
@@ -167,6 +181,7 @@ class Deck:
     slides: list[Slide] = field(default_factory=list)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     source: str = ""  # deck file path ("" for in-memory decks)
+    read_error: bool = False  # the deck file itself could not be read (FR-PARSE-10)
 
     @property
     def errors(self) -> list[Diagnostic]:

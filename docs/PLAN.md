@@ -203,18 +203,42 @@ M5/M6/M7 are parallelizable where noted.
 - Acceptance: round-trip test green; fuzz test green
   (`tests/acceptance/M8_record.py` green headlessly)
 
-## M9 — Authoring workflow — Status: implementing  (size: M)
+## M9 — Authoring workflow — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M9.md)
 
-- [ ] Includes/globs with cycle detection (FR-PARSE-06)
-- [ ] `tpres edit`: `$EDITOR` loop, error display, `$TPRES_SLIDE` targeting
-      (FR-EDIT-01..03)
-- [ ] `tpres present --watch` debounced reload preserving slide (FR-EDIT-04)
-- [ ] `tpres lint`: all FR-EDIT-05 checks
-- [ ] Examples gallery exercising every feature
-- [ ] Tests: chained multi-file deck presents; fake-EDITOR acceptance script
+- [x] Includes/globs with cycle detection (FR-PARSE-06)
+      — `src/tpres/deck/includes.py` (sorted glob/path resolution, spliced
+      in place, cycle detection over the active include chain, fragment
+      rules per FR-PARSE-03: per-slide frontmatter ignored with a warning,
+      deck frontmatter fills blanks only, `from_fragment` marking)
+- [x] `tpres edit`: `$EDITOR` loop, error display, `$TPRES_SLIDE` targeting
+      (FR-EDIT-01..03) — `src/tpres/present/editor.py` (`$EDITOR` shlex
+      command, `vi` fallback; re-parse on save; `file:line` + message then
+      reopen until valid or the user quits; `$TPRES_SLIDE` env +
+      `<!-- slide-index: N -->` comment convention; `cli.cmd_edit` publishes
+      the resolved index for `present`)
+- [x] `tpres present --watch` debounced reload preserving slide (FR-EDIT-04)
+      — `src/tpres/present/watch.py` (`DeckWatcher` mtime+size debounce with
+      injectable stat/clock; `reload_preserving_slide` keeps the slide by
+      (file, line) > title > clamped index; `Session.install_deck` re-resolves
+      size/style without clobbering a CLI `--style`)
+- [x] `tpres lint`: all FR-EDIT-05 checks
+      — `src/tpres/deck/lint.py` + `cli.cmd_lint`: parser diagnostics
+      (unknown directive keys, missing includes, fragment frontmatter),
+      ambiguous morph hash matches, broken image paths — all with locations;
+      exit 0 clean / 1 on findings
+- [x] Examples gallery exercising every feature
+      — `examples/gallery.md` (frontmatter, figlet title, text styling, code,
+      anim fragments, morph, images+fit, diagram fences, tte transition,
+      skip, notes) + `examples/authoring.md` with `examples/fragments/`
+      (chained includes); all lint clean
+- [x] Tests: chained multi-file deck presents; fake-EDITOR acceptance script
+      — `tests/unit/test_{includes,editor,watch,lint,cli_authoring}.py`,
+      `tests/acceptance/M9_authoring.py` (PTY-driven `--watch` reload,
+      two-stage fake-$EDITOR loop, lint CLI, chained-deck presentation)
 - Acceptance: edit-reload loop works with a script standing in for $EDITOR
+  (`tests/acceptance/M9_authoring.py` green headlessly)
 
-## M10 — Polish & packaging — Status: pending  (size: M)
+## M10 — Polish & packaging — Status: implementing  (size: M)
 
 - [ ] Overlays: help (F1/?), slide list (Ctrl+S), jump dialog, notes (Ctrl+N, stretch)
       (FR-NAV-01)

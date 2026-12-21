@@ -52,10 +52,11 @@ from tpres.gfx.detect import GfxSupport, detect_gfx
 from tpres.gfx.protocol import FrameEncoder, Renderer, get_protocol
 from tpres.present.input import KeyDecoder, RawInput
 from tpres.present.keymap import action_for_key
+from tpres.present.watch import DeckWatcher, reload_preserving_slide
 from tpres.record.sink import FrameSink, TerminalSink
 from tpres.render.slide import RenderOptions, SlideRenderer
 from tpres.style.loader import load_style
-from tpres.style.model import Style
+from tpres.style.model import Style, StyleError
 
 # Default entrance duration for `anim:` elements without `dur=` (FR-ANIM-03);
 # matches the style transition default so decks animate at one consistent cadence.
@@ -157,6 +158,9 @@ class Session:
     # TTE effect adapter (FR-ANIM-06); one is created when not injected.
     # Injected so a session and its renderer share a single drive cache.
     tte: TteAdapter | None = None
+    # Deck index the session starts on (FR-EDIT-03: `tpres edit`/`present`
+    # track the position through $TPRES_SLIDE); clamped to the deck.
+    start_index: int = 0
 
     style: Style = field(init=False)
     index: int = 0
@@ -195,7 +199,9 @@ class Session:
             tte=self._tte_adapter,
         )
         if self.deck.slides:
-            self._enter_slide(0, source=None)
+            # FR-EDIT-03: start at the tracked slide (clamped to the deck).
+            self.index = min(max(self.start_index, 0), len(self.deck.slides) - 1)
+            self._enter_slide(self.index, source=None)
 
     # -- rendering ---------------------------------------------------------
 
@@ -600,6 +606,55 @@ class Session:
             self._message = f"{action} arrives in {_LATER_MILESTONE[action]}"
         return False
 
+    # -- live reload (FR-EDIT-04) -------------------------------------------
+
+    def install_deck(self, deck: Deck, index: int = 0) -> None:
+        """Swap in a freshly parsed deck and jump to *index* (FR-EDIT-04).
+
+        Honours frontmatter changes (``size`` resizes, ``style`` re-resolves
+        the style when it follows the deck — a CLI ``--style`` override is
+        never clobbered); a style that fails to load keeps the previous one
+        (NFR-07). In-flight animation state is dropped: the reloaded deck
+        renders fresh.
+        """
+        prev_style = self.deck.style
+        if deck.size is not None:
+            self.width, self.height = deck.size
+        if deck.style != prev_style and self.style_name == prev_style:
+            try:
+                candidate = load_style(deck.style)
+            except StyleError:
+                candidate = None
+                _LOG.warning(
+                    "reload: style %r failed to load — keeping %r", deck.style, self.style_name
+                )
+            if candidate is not None:
+                self.style_name = deck.style
+                self.style = candidate
+        self.deck = deck
+        self.index = min(max(index, 0), max(len(deck.slides) - 1, 0))
+        self.digits = ""
+        self._pending_exit = False
+        self._message = ""
+        self._transition = None
+        self._morph = None
+        self._tte = None
+        self._rebuild_renderer()
+        if deck.slides:
+            self._enter_slide(self.index, source=None)
+
+    def _rebuild_renderer(self) -> None:
+        """Recreate the slide renderer at the current size/style (FR-EDIT-04)."""
+        self._renderer = SlideRenderer(
+            self.width,
+            self.height,
+            self.render_options,
+            style=self.style,
+            protocol=self.gfx.protocol,
+            truecolor=self.gfx.truecolor,
+            tte=self._tte_adapter,
+        )
+
     # -- navigation (FR-NAV-03: skip slides excluded from next/prev) -------
 
     def _next_visible(self, start: int, step: int) -> int | None:
@@ -627,7 +682,11 @@ class Session:
 
     # -- live run loop -----------------------------------------------------
 
-    def run(self, out: Callable[[bytes], None] | None = None) -> None:
+    def run(
+        self,
+        out: Callable[[bytes], None] | None = None,
+        watch: DeckWatcher | None = None,
+    ) -> None:
         """Present interactively on the controlling terminal (FR-NAV-01).
 
         Frames flow through a :class:`~tpres.record.sink.FrameSink`
@@ -635,8 +694,12 @@ class Session:
         While animating (FR-ANIM-01..03), input is polled at the frame
         cadence and the loop also wakes at animation boundaries.
 
-        Non-TTY stdin: renders the first slide once and returns (headless CI
-        smoke; deterministic export arrives in M8).
+        *watch* (FR-EDIT-04, ``--watch``): each idle poll also checks the
+        deck watcher; a debounced change reloads the deck in place,
+        preserving the current slide.
+
+        Non-TTY stdin: renders the current slide once and returns (headless
+        CI smoke; deterministic export arrives in M8).
         """
         write = out or _stdout_writer()
         terminal = TerminalController(write)
@@ -667,6 +730,11 @@ class Session:
                         for event in self._decoder.flush():
                             if self._dispatch(event.name):
                                 return
+                    if watch is not None and watch.poll():
+                        # FR-EDIT-04: debounced deck change — reload in place.
+                        _LOG.info("watch: reloading %s", watch.path)
+                        reload_preserving_slide(self, watch.path)
+                        prev = None  # full repaint after the swap (FR-RENDER-06)
         finally:
             sink.end()
             terminal.exit()

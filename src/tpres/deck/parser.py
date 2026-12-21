@@ -8,6 +8,11 @@ deck files remain valid plain markdown (FR-PARSE-11).
 
 Parse errors never raise: a failed region becomes a placeholder slide with a
 ``file:line:col`` diagnostic and the offending source line (FR-PARSE-10).
+
+``include`` directives (FR-PARSE-06) are collected during parsing and expanded
+by :mod:`tpres.deck.includes` once the file's slides exist: included files are
+parsed as decks (fragments, FR-PARSE-03) and spliced in place with cycle
+detection.
 """
 
 from __future__ import annotations
@@ -25,11 +30,13 @@ from tpres.deck.directives import (
     split_directive_keys,
 )
 from tpres.deck.frontmatter import FrontmatterError, extract_frontmatter, parse_frontmatter
+from tpres.deck.includes import expand_includes
 from tpres.deck.model import (
     Deck,
     Diagnostic,
     Element,
     ElementKind,
+    IncludeRequest,
     Slide,
     Span,
 )
@@ -259,6 +266,7 @@ def _parse_slide_block(
     file: str,
     deck_dir: Path | None,
     diagnostics: list[Diagnostic],
+    fragment: bool = False,
 ) -> Slide:
     slide = Slide(file=file, line=start_line)
     pending: PendingDirectives | None = None
@@ -271,13 +279,14 @@ def _parse_slide_block(
     def flush_paragraph() -> None:
         nonlocal paragraph, paragraph_line, pending
         text = " ".join(paragraph).strip()
+        line = paragraph_line  # capture before the reset (lint locations, FR-EDIT-05)
         paragraph = []
         paragraph_line = 0
         if text:
             elements = _inline_to_elements(
                 text,
                 file=file,
-                line=paragraph_line,
+                line=line,
                 deck_dir=deck_dir,
                 pending=pending,
                 diagnostics=diagnostics,
@@ -325,10 +334,23 @@ def _parse_slide_block(
                     close = probe
                     break
             if close >= 0:
-                error = _apply_slide_frontmatter(
-                    lines[1:close], start_line, file, slide, diagnostics
-                )
-                had_error = had_error or error
+                if fragment:
+                    # FR-PARSE-03: slide-level frontmatter in *included
+                    # fragments* is ignored with a warning.
+                    diagnostics.append(
+                        Diagnostic(
+                            "warning",
+                            file,
+                            start_line,
+                            1,
+                            "per-slide frontmatter ignored in included fragment",
+                        )
+                    )
+                else:
+                    error = _apply_slide_frontmatter(
+                        lines[1:close], start_line, file, slide, diagnostics
+                    )
+                    had_error = had_error or error
                 index = close + 1
             else:
                 diagnostics.append(
@@ -368,7 +390,12 @@ def _parse_slide_block(
             flush_all()
             at_slide_start = not slide.elements
             apply_slide_directive(slide, directive, diagnostics, slide_start=at_slide_start)
-            element_keys, _, _ = split_directive_keys(directive)
+            element_keys, _, deck_keys = split_directive_keys(directive)
+            include_pattern = deck_keys.get("include")
+            if include_pattern is not None:
+                # FR-PARSE-06: the include is spliced in place after parsing;
+                # the request rides the slide until then.
+                slide.includes.append(IncludeRequest(pattern=include_pattern, line=line_no))
             if at_slide_start and directive.keys.keys() & (SLIDE_KEYS - {"dur"}):
                 # FR-PARSE-04: a slide-start directive configures the slide, so
                 # its dur/delay belong to the slide's transition — not to the
@@ -599,7 +626,7 @@ def _placeholder_deck(message: str, file: str, diagnostics: list[Diagnostic]) ->
     )
 
 
-def _build_deck(text: str, file: str, deck_dir: Path | None) -> Deck:
+def _build_deck(text: str, file: str, deck_dir: Path | None, fragment: bool = False) -> Deck:
     diagnostics: list[Diagnostic] = []
     lines = text.splitlines()
     try:
@@ -642,7 +669,9 @@ def _build_deck(text: str, file: str, deck_dir: Path | None) -> Deck:
 
     for start_line, chunk in _rejoin_slide_frontmatter(_split_slides(remainder)):
         try:
-            slide = _parse_slide_block(chunk, start_line + offset, file, deck_dir, diagnostics)
+            slide = _parse_slide_block(
+                chunk, start_line + offset, file, deck_dir, diagnostics, fragment=fragment
+            )
             if slide.layout == "title":
                 _promote_first_heading(slide)
             deck.slides.append(slide)
@@ -696,20 +725,55 @@ def _promote_first_heading(slide: Slide) -> None:
             break
 
 
-def parse_text(text: str, file: str = "<string>", deck_dir: Path | None = None) -> Deck:
-    """Parse deck markdown from a string (FR-PARSE-01..11)."""
-    return _build_deck(text, file, deck_dir)
+def parse_text(
+    text: str,
+    file: str = "<string>",
+    deck_dir: Path | None = None,
+    fragment: bool = False,
+) -> Deck:
+    """Parse deck markdown from a string (FR-PARSE-01..11).
+
+    Includes (FR-PARSE-06) expand only when *deck_dir* is given — string
+    decks without a directory have nothing to resolve patterns against.
+    """
+    deck = _build_deck(text, file, deck_dir, fragment=fragment)
+    if deck_dir is not None:
+        expand_includes(deck, deck_dir, include_stack=_chain_for(file, ()))
+    return deck
 
 
-def parse_deck(path: str | Path) -> Deck:
-    """Parse a deck file. Unreadable files degrade to a placeholder deck."""
+def parse_deck(
+    path: str | Path,
+    *,
+    fragment: bool = False,
+    include_stack: tuple[str, ...] = (),
+) -> Deck:
+    """Parse a deck file. Unreadable files degrade to a placeholder deck.
+
+    Includes are resolved and spliced in place (FR-PARSE-06) with cycle
+    detection over *include_stack* — the chain of files currently being
+    expanded (set by :mod:`tpres.deck.includes` for recursive includes).
+    """
     file = str(path)
     try:
         text = Path(file).read_text(encoding="utf-8")
     except OSError as exc:
-        return _placeholder_deck(
+        deck = _placeholder_deck(
             f"cannot read deck: {exc}",
             file,
             [Diagnostic("error", file, 1, 1, str(exc))],
         )
-    return _build_deck(text, file, Path(file).resolve().parent)
+        deck.read_error = True
+        return deck
+    deck_dir = Path(file).resolve().parent
+    deck = _build_deck(text, file, deck_dir, fragment=fragment)
+    expand_includes(deck, deck_dir, include_stack=_chain_for(file, include_stack))
+    return deck
+
+
+def _chain_for(file: str, stack: tuple[str, ...]) -> tuple[str, ...]:
+    """The active include chain: *stack* plus this file, if not already on it."""
+    resolved = str(Path(file).resolve())
+    if resolved in stack:
+        return stack
+    return (*stack, resolved)

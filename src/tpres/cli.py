@@ -1,17 +1,23 @@
 """tpres command-line interface.
 
-Live: `present` (M1), `style list|show|new` (M2, FR-STYLE-05),
-`diag terminal` (M5, FR-CLI-03), `diag diagrams` (M7, FR-DIAGRAM-06), and
-`export`/`play` (M8, FR-RECORD-02/-04). Remaining subcommands are stubbed
-until their milestone lands (see docs/PLAN.md): edit (M9), lint (M9).
+Live: `present` (M1, `--watch` FR-EDIT-04), `edit` (M9, FR-EDIT-01..03),
+`export`/`play` (M8, FR-RECORD-02/-04), `style list|show|new` (M2,
+FR-STYLE-05), `diag terminal` (M5, FR-CLI-03), `diag diagrams` (M7,
+FR-DIAGRAM-06), and `lint` (M9, FR-EDIT-05).
 
 Exit codes (FR-CLI-02): 0 success; 1 runtime error (deck/style/terminal);
-2 usage error (argparse default).
+2 usage error (argparse default). ``lint`` exits 1 when it reports anything
+(errors or warnings) — the CI-friendly contract; ``edit`` exits 1 when the
+user abandons the edit loop before a valid deck (FR-EDIT-02).
+
+``present`` (and ``edit``, which presents after a valid save) starts at the
+slide named by ``$TPRES_SLIDE`` (1-based deck index, FR-EDIT-03).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from tpres import __version__
@@ -28,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("present", help="Present a markdown deck (interactive)")
     p.add_argument("deck", help="Path to the markdown deck file")
     p.add_argument("--style", help="Style template name or path")
+    p.add_argument(
+        "--watch",
+        action="store_true",
+        help="Reload the deck on change (debounced), preserving the current slide (FR-EDIT-04)",
+    )
 
     p = sub.add_parser("edit", help="Edit a deck in $EDITOR, then present")
     p.add_argument("deck", help="Path to the markdown deck file")
@@ -62,8 +73,26 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _env_start_index() -> int:
+    """0-based start deck index from ``$TPRES_SLIDE`` (FR-EDIT-03).
+
+    ``tpres edit`` publishes the resolved position here before presenting;
+    a user (or script) may also set it directly. Malformed values are
+    ignored — the deck simply starts at its first slide.
+    """
+    raw = (os.environ.get("TPRES_SLIDE") or "").strip()
+    if raw.isdigit():
+        return max(int(raw) - 1, 0)
+    return 0
+
+
 def cmd_present(args: argparse.Namespace) -> int:
-    """Present a deck interactively (FR-CLI-01, FR-NAV-*)."""
+    """Present a deck interactively (FR-CLI-01, FR-NAV-*).
+
+    ``--watch`` reloads the deck on debounced change, preserving the current
+    slide (FR-EDIT-04). The run starts at ``$TPRES_SLIDE`` when set
+    (FR-EDIT-03).
+    """
     from tpres.deck.parser import parse_deck
     from tpres.present.session import Session
     from tpres.style.model import StyleError
@@ -78,21 +107,73 @@ def cmd_present(args: argparse.Namespace) -> int:
     # FR-CLI-02: the run then exits 1 to signal the runtime error.
     had_errors = bool(deck.errors)
     # FR-STYLE-07: CLI --style overrides the deck frontmatter style.
-    style_name = args.style or deck.style or "default"
+    # (``edit`` has no --style flag; getattr keeps cmd_present callable from it.)
+    style_name = getattr(args, "style", None) or deck.style or "default"
     try:
-        session = Session(deck, style_name=style_name)
+        session = Session(deck, style_name=style_name, start_index=_env_start_index())
     except StyleError as exc:  # unknown/invalid style: lists available names
         print(f"tpres: style error: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:  # terminal problems are runtime errors (FR-CLI-02)
         print(f"tpres: terminal error: {exc}", file=sys.stderr)
         return 1
+    watcher = None
+    if getattr(args, "watch", False):
+        from tpres.present.watch import DeckWatcher
+
+        watcher = DeckWatcher(args.deck)  # FR-EDIT-04
     try:
-        session.run()
+        session.run(watch=watcher)
     except OSError as exc:
         print(f"tpres: terminal error: {exc}", file=sys.stderr)
         return 1
     return 1 if had_errors else 0
+
+
+def cmd_edit(args: argparse.Namespace) -> int:
+    """Edit a deck in $EDITOR, then present it (FR-EDIT-01..03, FR-CLI-01).
+
+    The edit loop (FR-EDIT-01/02) re-parses on every save and reopens the
+    editor while the deck has parse errors; when the user abandons it, exit
+    1. On success the presentation starts at the slide nearest the edit
+    position — ``$TPRES_SLIDE`` or the ``<!-- slide-index: N -->`` comment
+    convention (FR-EDIT-03) — published as ``$TPRES_SLIDE`` for ``present``.
+    """
+    from pathlib import Path
+
+    from tpres.present import editor
+
+    path = Path(args.deck)
+    if not path.is_file():
+        print(f"tpres: no such deck: {args.deck}", file=sys.stderr)
+        return 1
+    if not editor.edit_loop(path):
+        return 1  # FR-EDIT-02: the user quit before a valid deck
+    # FR-EDIT-03: track the start slide through $TPRES_SLIDE; cmd_present
+    # reads it back, so present is the single place that resolves it.
+    start = editor.start_slide_index(path)
+    os.environ["TPRES_SLIDE"] = str(start + 1)
+    return cmd_present(args)
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    """Check a deck for errors and warnings (FR-EDIT-05, FR-CLI-01).
+
+    Reports every FR-EDIT-05 check with ``file:line`` locations: unknown
+    directive keys, ambiguous morph hash matches, broken image paths,
+    missing include files, per-slide frontmatter in included fragments.
+    Exit 0 when clean, 1 when anything is reported (the CI contract),
+    2 usage errors (FR-CLI-02).
+    """
+    from tpres.deck.lint import format_summary, lint_deck
+    from tpres.deck.parser import parse_deck
+
+    deck = parse_deck(args.deck)
+    diagnostics = lint_deck(deck)
+    for diagnostic in diagnostics:
+        print(f"tpres: {diagnostic}")
+    print(f"tpres: {args.deck}: {format_summary(deck, diagnostics)}")
+    return 1 if diagnostics else 0
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -241,6 +322,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "present":
         return cmd_present(args)
+    if args.command == "edit":
+        return cmd_edit(args)
+    if args.command == "lint":
+        return cmd_lint(args)
     if args.command == "export":
         return cmd_export(args)
     if args.command == "play":
