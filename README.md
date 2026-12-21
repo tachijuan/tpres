@@ -5,7 +5,7 @@ from any terminal — with transitions, animations, images (sixel/kitty/iTerm2 +
 universal half-block fallback), pluggable diagrams, style templates, laser/pen
 ink annotations, and asciinema-capturable playback.
 
-**Status:** v0.1.0. See [docs/PLAN.md](docs/PLAN.md) for the build plan,
+**Status:** v0.1.1. See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements, and
 [docs/walkthrough.md](docs/walkthrough.md) for a guided tour.
 

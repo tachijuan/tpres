@@ -8,7 +8,7 @@ the `.venv/bin/` prefix.
 
 ```bash
 pipx install .                      # isolated install from this checkout
-tpres --version                     # tpres 0.1.0
+tpres --version                     # tpres 0.1.1
 tpres diag terminal                 # your terminal's capabilities
 ```
 

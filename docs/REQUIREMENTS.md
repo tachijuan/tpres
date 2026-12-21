@@ -1,7 +1,7 @@
 # tpres Requirements
 
 **Status:** DRAFT — pending owner review
-**Version:** 0.1.0 (2026-12-21)
+**Version:** 0.1.1 (2026-12-21)
 **Scope:** normative for all tpres milestones. Requirement IDs (`FR-*`, `NFR-*`) are
 referenced by `docs/PLAN.md` checkboxes and by verifier reports (`docs/verify/M<n>.md`).
 
