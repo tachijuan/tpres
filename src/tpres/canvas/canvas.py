@@ -6,15 +6,16 @@ repaint), and FR-RENDER-07 (frame updates are minimal diffs: cursor motion +
 SGR batched into a single byte string per frame).
 
 The canvas is pure data: rendering produces bytes, never writes to a terminal.
-M5's Renderer (``tpres.gfx.protocol.Renderer``) decides *whether* to emit
-``render()`` or ``diff()`` (e.g. full repaint after a protocol image payload,
-FR-RENDER-06).
+The Renderer (``tpres.gfx.protocol.Renderer``) decides *whether* to emit
+``render()`` or ``diff()`` (full repaint at frame 0 and whenever the image
+payload set changes, FR-RENDER-06).
 
 Protocol image payloads (FR-RENDER-03): :meth:`Canvas.blit_image` stores an
 :class:`~tpres.canvas.image.ImageBlit` reference; when frames are serialized
 with a :class:`~tpres.gfx.protocol.FrameEncoder` whose protocol is not
-half-block, each stored blit also emits its protocol payload at its rect
-(after the row's cells, so the payload paints over them).
+half-block, each *new or changed* blit emits its protocol payload at its
+rect (after the row's cells, so the payload paints over them). An unchanged
+payload persists in the terminal and is not re-emitted by later diffs.
 """
 
 from __future__ import annotations
@@ -230,6 +231,30 @@ class Canvas:
         """True when this canvas carries protocol image payload references."""
         return bool(self._images)
 
+    def payload_fingerprint(self) -> tuple[tuple[object, ...], ...]:
+        """Content identity of this canvas's payload set (FR-RENDER-06 policy).
+
+        Canvases with equal fingerprints carry equivalent images: a payload
+        already emitted to the terminal persists across frames, so the run
+        loop diffs incrementally instead of re-emitting it every frame
+        (see :meth:`tpres.gfx.protocol.Renderer.draw`).
+        """
+        return tuple(
+            sorted(
+                (
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    b.base,
+                    b.image.width,
+                    b.image.height,
+                    hash(b.image.pixels),
+                )
+                for b in self._images
+            )
+        )
+
     def without_image_payloads(self) -> Canvas:
         """A copy whose image payload references are dropped (cells kept).
 
@@ -241,9 +266,10 @@ class Canvas:
         clone._images = []
         return clone
 
-    def _images_by_row(self) -> dict[int, list[ImageBlit]]:
+    def _images_by_row(self, blits: list[ImageBlit] | None = None) -> dict[int, list[ImageBlit]]:
         grouped: dict[int, list[ImageBlit]] = {}
-        for blit in sorted(self._images, key=lambda b: (b.y, b.x)):
+        source = self._images if blits is None else blits
+        for blit in sorted(source, key=lambda b: (b.y, b.x)):
             grouped.setdefault(blit.y, []).append(blit)
         return grouped
 
@@ -300,14 +326,17 @@ class Canvas:
         Cells that match are skipped. A single ``bytes`` object is returned —
         one terminal write per frame. Returns ``b""`` when nothing changed.
 
-        FR-RENDER-06: when a protocol payload is present the incremental diff
-        would desync (payloads repaint cells the diff believes are stable),
-        so this degrades to a full repaint.
+        FR-RENDER-06: protocol payloads are emitted for image blits that are
+        new or changed vs *prev*; a payload the terminal already shows
+        persists across frames, so unchanged images are not re-emitted.
         """
         if prev._width != self._width or prev._height != self._height:
             return self.render(encoder)
-        if encoder is not None and encoder.protocol is not None and self._images:
-            return self.render(encoder)
+        payloads: dict[int, list[ImageBlit]] = {}
+        if encoder is not None and encoder.protocol is not None:
+            new_blits = [b for b in self._images if not any(b == old for old in prev._images)]
+            if new_blits:
+                payloads = self._images_by_row(new_blits)
         out = bytearray()
         current = ""
         cursor_x = -1
@@ -329,6 +358,11 @@ class Canvas:
                 out += char.encode()
                 cursor_x = x + 1
                 cursor_y = y
+            if y in payloads:
+                out += self._payload_bytes(encoder, payloads[y])
+                current = ""  # payload emission leaves SGR state unknown
+                cursor_x = -1
+                cursor_y = -1
         if out and current:
             out += b"\x1b[0m"
         return bytes(out)

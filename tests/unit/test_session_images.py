@@ -85,7 +85,7 @@ class TestRunLoopRepaintPolicy:
         written: list[bytes] = []
         session.run(out=written.append)  # non-TTY: renders once and returns
         assert written
-        assert any(b"\x1b[1337;File=" in frame for frame in written)
+        assert any(b"\x1b]1337;File=" in frame for frame in written)
 
     def test_headless_run_halfblock_has_no_payload(
         self, deck_dir: Path, monkeypatch: pytest.MonkeyPatch
@@ -96,7 +96,7 @@ class TestRunLoopRepaintPolicy:
         written: list[bytes] = []
         session.run(out=written.append)
         assert written
-        assert all(b"\x1b_G" not in frame and b"\x1b[1337" not in frame for frame in written)
+        assert all(b"\x1b_G" not in frame and b"\x1b]1337" not in frame for frame in written)
 
 
 class TestMorphImageTween:

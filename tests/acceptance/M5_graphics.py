@@ -88,7 +88,7 @@ def make_workspace() -> Path:
 def test_forced_protocols(workspace: Path) -> None:
     print("forced-protocol rendering (FR-RENDER-03, FR-RENDER-04)")
     markers = {
-        "iterm2": b"\x1b[1337;File=",
+        "iterm2": b"\x1b]1337;File=",
         "kitty": b"\x1b_Ga=T,f=100",
         "sixel": b'\x1bPq\x1b"q',
     }
@@ -110,7 +110,7 @@ def test_forced_protocols(workspace: Path) -> None:
                 "halfblock rasterizes into cells",
             )
             check(
-                b"\x1b_G" not in out and b"\x1b[1337" not in out and b"\x1bPq" not in out,
+                b"\x1b_G" not in out and b"\x1b]1337" not in out and b"\x1bPq" not in out,
                 "halfblock emits no protocol payloads",
             )
         else:
@@ -190,7 +190,7 @@ def test_tmux_passthrough(workspace: Path) -> None:
 
 
 def test_repaint_policy(workspace: Path) -> None:
-    print("repaint policy (FR-RENDER-06)")
+    print("repaint policy (FR-RENDER-06, clarified post-v0.1.0)")
     os.environ["TPRES_GFX"] = "kitty"
     deck = parse_text(DECK, file="deck.md", deck_dir=workspace)
     session = Session(deck, clock=FakeClock())
@@ -198,12 +198,21 @@ def test_repaint_policy(workspace: Path) -> None:
     first = session.current_canvas()
     frame0 = renderer.draw(first, None)
     check(frame0 == first.render(renderer.encoder), "frame 0 is a full repaint")
+    check(frame0.count(b"\x1b_Ga=T") >= 1, "frame 0 emits the image payload")
+    # Idle frame: the payload persists in the terminal — it must NOT be
+    # re-emitted (the v0.1.0 iTerm2 bell/garbage bug was 20 Hz re-emission).
     second = session.current_canvas()
     after = renderer.draw(second, first)
     check(
-        after == second.render(renderer.encoder),
-        "frame after a protocol payload is a full repaint",
+        b"\x1b_Ga=T" not in after and after != second.render(renderer.encoder),
+        "idle frame after a payload is incremental (no re-emission)",
     )
+    # A changed image set forces a full repaint carrying the new payloads.
+    changed = second.copy()
+    changed.blit_image(second._images[0].image, 0, 0, 4, 4)
+    moved = renderer.draw(changed, second)
+    check(moved == changed.render(renderer.encoder), "changed image forces a full repaint")
+    check(moved.count(b"\x1b_Ga=T") >= 2, "the changed frame re-emits payloads")
     os.environ.pop("TPRES_GFX", None)
 
 

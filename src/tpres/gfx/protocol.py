@@ -5,8 +5,10 @@ This module owns the pieces ARCH §3 assigns to the ``Renderer``:
 - :class:`FrameEncoder` bundles a protocol encoder with the tmux flag and
   knows how to wrap payloads in tmux passthrough (FR-RENDER-04, NFR-04),
 - :class:`Renderer` decides per frame whether to emit a full repaint or a
-  minimal diff — full repaint at frame 0 *and* after any protocol image
-  payload, because payloads desync incremental diffs (FR-RENDER-06).
+  minimal diff — full repaint at frame 0 *and* whenever the image payload
+  set changes (a freshly emitted payload needs a resynced screen); an
+  unchanged payload persists in the terminal, so later frames diff
+  incrementally instead of re-emitting it every frame (FR-RENDER-06).
 
 tmux passthrough: when ``$TMUX`` is set, a payload must be wrapped in
 ``ESC P tmux ; ... ESC \\`` (DCS). tmux terminates its DCS at the first ST
@@ -115,14 +117,21 @@ class Renderer:
     ``draw`` returns the bytes to write for one frame:
 
     - frame 0 (``prev is None``) → full repaint,
-    - any frame carrying a protocol image payload → full repaint (payloads
-      desync incremental diffs),
-    - otherwise → minimal diff.
+    - frames whose image payload set is new or changed vs *prev* → full
+      repaint (a freshly emitted payload needs a resynced screen),
+    - otherwise → minimal diff; an unchanged payload persists in the
+      terminal and is not re-emitted (FR-RENDER-06).
     """
 
     encoder: FrameEncoder
 
     def draw(self, canvas: Canvas, prev: Canvas | None) -> bytes:
-        if prev is None or canvas.image_payloads():
+        if prev is None:
+            return canvas.render(self.encoder)
+        if (
+            self.encoder.protocol is not None
+            and canvas.image_payloads()
+            and canvas.payload_fingerprint() != prev.payload_fingerprint()
+        ):
             return canvas.render(self.encoder)
         return canvas.diff(prev, self.encoder)

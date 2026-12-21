@@ -963,8 +963,9 @@ class Session:
                 prev: Canvas | None = None
                 while True:
                     canvas = self.current_canvas()
-                    # Full repaint at frame 0 and after any protocol image
-                    # payload; minimal diffs otherwise (FR-RENDER-06/07).
+                    # Renderer picks full repaint vs minimal diff: full at
+                    # frame 0 and when the image payload set changes; stable
+                    # payloads are not re-emitted (FR-RENDER-06/07).
                     sink.frame(frame_renderer.draw(canvas, prev), None)
                     prev = canvas
                     data = raw.read(timeout=self._frame_wait_s())

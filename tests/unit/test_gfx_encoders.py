@@ -12,6 +12,7 @@ import base64
 
 import pytest
 
+from tpres.canvas.canvas import Canvas
 from tpres.canvas.image import RasterImage
 from tpres.gfx import iterm2, kitty, sixel
 from tpres.gfx.protocol import FrameEncoder, Renderer, get_protocol, passthrough
@@ -28,28 +29,29 @@ def gradient(width: int = 8, height: int = 6) -> RasterImage:
 class TestIterm2Encoder:
     def test_frame_is_osc1337_bel_terminated(self) -> None:
         payload = iterm2.encode(gradient(), 4, 3)
-        assert payload.startswith(b"\x1b[1337;File=")
+        assert payload.startswith(b"\x1b]1337;File=")  # OSC, not CSI (iTerm2 docs)
         assert payload.endswith(b"\x07")
         assert b"\x1b\\" not in payload  # BEL-terminated: tmux-safe
 
     def test_base64_roundtrip(self) -> None:
         img = gradient()
         payload = iterm2.encode(img, 4, 3).decode("ascii")
-        body = payload[len("\x1b[1337;File=") :]
+        body = payload[len("\x1b]1337;File=") :]
         assert body.endswith("\x07")
-        meta, _, encoded = body[:-1].rpartition(";")
+        meta, _, encoded = body[:-1].rpartition(":")  # colon separates args from data
         assert base64.b64decode(encoded) == img.pixels
         assert "preserveAspectRatio=0" in meta  # tpres owns sizing (FR-RENDER-05)
         assert "inline=1" in meta and "quiet=1" in meta
 
-    def test_dimensions_are_cell_scaled(self) -> None:
+    def test_dimensions_are_cell_units(self) -> None:
+        # iTerm2 reads bare width=/height= as character cells (its default
+        # unit) — the encoder must emit cell counts, not pixels.
         payload = iterm2.encode(gradient(), 5, 2).decode("ascii")
-        assert "width=40" in payload  # 5 cells * 8 px
-        assert "height=32" in payload  # 2 cells * 16 px
+        assert "width=5;height=2;" in payload
 
     def test_name_is_sanitized(self) -> None:
-        payload = iterm2.encode(gradient(), 1, 1, name="a=b;c:d").decode("ascii")
-        assert "name=a_b_c_d" in payload
+        payload = iterm2.encode(gradient(), 1, 1, name="a=b;c:d e").decode("ascii")
+        assert "name=a_b_c_d_e:" in payload  # trailing colon = data separator
 
 
 class TestKittyEncoder:
@@ -212,6 +214,51 @@ class TestProtocolRegistry:
     def test_registry_returns_encoders(self, name: str) -> None:
         protocol = get_protocol(name)
         assert protocol is not None and protocol.name == name
+
+
+class TestRendererPayloadPolicy:
+    """FR-RENDER-06: emit each payload once; idle frames stay silent.
+
+    Regression for the v0.1.0 iTerm2 field bug: the idle run loop redraws at
+    ~20 Hz and every frame re-emitted the image payload — a continuous bell
+    plus a garbage stream on any slide carrying an image.
+    """
+
+    def _scene(self, img: RasterImage, x: int = 3) -> Canvas:
+        canvas = Canvas(20, 6)
+        canvas.blit_text("a", 0, 0)
+        canvas.blit_image(img, x, 2, 4, 2)
+        return canvas
+
+    def _renderer(self) -> Renderer:
+        return Renderer(FrameEncoder(protocol=get_protocol("iterm2")))
+
+    def test_frame0_emits_payload_once(self) -> None:
+        out = self._renderer().draw(self._scene(gradient()), None)
+        assert out.count(b"\x1b]1337;File=") == 1
+
+    def test_idle_frames_reemit_nothing(self) -> None:
+        renderer = self._renderer()
+        canvas = self._scene(gradient())
+        renderer.draw(canvas, None)
+        assert renderer.draw(canvas.copy(), canvas) == b""
+
+    def test_changed_image_reemits_payload(self) -> None:
+        renderer = self._renderer()
+        before = self._scene(gradient(8, 6))
+        after = self._scene(gradient(6, 4))
+        renderer.draw(before, None)
+        out = renderer.draw(after, before)
+        assert out.count(b"\x1b]1337;File=") == 1
+
+    def test_moved_image_reemits_payload(self) -> None:
+        renderer = self._renderer()
+        img = gradient()
+        before = self._scene(img, x=3)
+        after = self._scene(img, x=9)
+        renderer.draw(before, None)
+        out = renderer.draw(after, before)
+        assert out.count(b"\x1b]1337;File=") == 1
 
     def test_halfblock_has_no_payload_protocol(self) -> None:
         assert get_protocol("halfblock") is None

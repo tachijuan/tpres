@@ -46,7 +46,7 @@ class TestPayloadSerialization:
         canvas.blit_image(img(), 2, 2, 4, 2)
         out = canvas.render()  # half-block default: no protocol bytes
         assert b"\x1b_G" not in out
-        assert b"\x1b[1337" not in out
+        assert b"\x1b]1337" not in out
         assert out.startswith(b"\x1bPq") is False
 
     def test_kitty_payload_emitted_at_rect(self) -> None:
@@ -63,7 +63,7 @@ class TestPayloadSerialization:
         canvas = Canvas(20, 6)
         canvas.blit_image(img(), 1, 1, 4, 2)
         out = canvas.render(encoder)
-        assert b"\x1b[1337;File=" in out and out.endswith(b"\x1b[0m")
+        assert b"\x1b]1337;File=" in out and out.endswith(b"\x1b[0m")
 
     def test_sixel_payload_wrapped_under_tmux(self) -> None:
         encoder = FrameEncoder(protocol=get_protocol("sixel"), tmux=True)
@@ -85,15 +85,33 @@ class TestPayloadSerialization:
 
 
 class TestRepaintPolicy:
-    """FR-RENDER-06: payloads desync incremental diffs → full repaint."""
+    """FR-RENDER-06: payloads ride new/changed images; diffs stay incremental."""
 
-    def test_diff_with_payload_degrades_to_render(self) -> None:
+    def test_diff_emits_payload_for_new_blit(self) -> None:
         encoder = FrameEncoder(protocol=get_protocol("kitty"))
         canvas = Canvas(20, 6)
         canvas.blit_text("a", 0, 0)
         prev = canvas.copy()
         canvas.blit_image(img(), 5, 2, 4, 2)
-        assert canvas.diff(prev, encoder) == canvas.render(encoder)
+        delta = canvas.diff(prev, encoder)
+        assert delta != canvas.render(encoder)  # incremental, not a repaint
+        assert delta.count(b"\x1b_Ga=T") == 1  # the new payload rides the diff
+
+    def test_diff_with_unchanged_payload_is_silent(self) -> None:
+        encoder = FrameEncoder(protocol=get_protocol("kitty"))
+        canvas = Canvas(20, 6)
+        canvas.blit_image(img(), 5, 2, 4, 2)
+        assert canvas.diff(canvas.copy(), encoder) == b""
+
+    def test_diff_reemits_only_changed_image(self) -> None:
+        encoder = FrameEncoder(protocol=get_protocol("kitty"))
+        canvas = Canvas(20, 6)
+        canvas.blit_image(img(), 5, 2, 4, 2)
+        prev = canvas.copy()
+        changed = RasterImage(width=4, height=2, pixels=bytes([200, 100, 50, 255] * 8))
+        canvas.blit_image(changed, 5, 2, 4, 2)
+        delta = canvas.diff(prev, encoder)
+        assert delta.count(b"\x1b_Ga=T") == 1  # only the changed image re-emits
 
     def test_diff_without_images_stays_incremental(self) -> None:
         encoder = FrameEncoder(protocol=get_protocol("kitty"))

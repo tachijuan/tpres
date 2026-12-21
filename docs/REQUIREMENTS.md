@@ -83,8 +83,10 @@ implementer initiative.
 - **FR-RENDER-05**: Images are decoded/scaled with Pillow. Sizing/positioning is
   directive-driven (`w=`, `h=`, `fit=contain|cover|stretch`); an image with no
   directives is centered, aspect-preserved, and clamped to the slide.
-- **FR-RENDER-06**: Full repaint at frame 0 and after any protocol image payload
-  (image payloads desync incremental diffs).
+- **FR-RENDER-06**: Full repaint at frame 0 and whenever the image payload set
+  changes (a new or changed image). An unchanged payload persists in the
+  terminal and is *not* re-emitted — later frames diff incrementally
+  (clarified 2026-12-21 after the v0.1.0 iTerm2 field bug).
 - **FR-RENDER-07**: Frame updates are minimal diffs — cursor motion + SGR batched into
   a single write per frame.
 - **FR-RENDER-08**: Title slides render the heading through the style's figlet font
