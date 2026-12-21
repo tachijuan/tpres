@@ -118,15 +118,30 @@ M5/M6/M7 are parallelizable where noted.
   (M5_graphics.py green headlessly; 4-terminal manual matrix = open owner item,
   as for M1–M4)
 
-## M6 — TTE integration — Status: implementing  (size: M)
+## M6 — TTE integration — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M6.md)
 
-- [ ] `anim/tte.py` adapter: manual drive, region blit, failure→fade degradation
-      (FR-ANIM-06)
-- [ ] `tte:<name>` transitions + entrance effects; TTE+morph composition
-- [ ] Tests: golden frames for `transition=tte:matrix`; neighbor-compositing test
+- [x] `anim/tte.py` adapter: manual drive, region blit, failure→fade degradation
+      (FR-ANIM-06) — `src/tpres/anim/tte.py` (`TteAdapter`: `frame_rate=0` +
+      `ignore_terminal_dimensions=True` manual drive, seeded RNG for NFR-05
+      determinism, run cache, `parse_tte_frame`/`blit_grid`/`overlay_tte`
+      region compositing, `tte_transition_frame`; every failure path returns
+      `None` + logged warning)
+- [x] `tte:<name>` transitions + entrance effects; TTE+morph composition —
+      `transition=tte:<name>` driven by `Session._start_tte` (degrades to a
+      plain fade with a warning on failure, FR-ANIM-06); `anim=tte:<name>`
+      entrances overlaid by `SlideRenderer._tte_overlay` (fade-in remains the
+      degradation); morph samples fragment reveals into its target side so
+      TTE entrances animate *during* the tween (`present/session.py`)
+- [x] Tests: golden frames for `transition=tte:matrix`; neighbor-compositing test
+      — `tests/golden/test_golden_tte.py` (`M6_transition_tte-matrix.txt`,
+      `M6_session_tte.txt`, `M6_entrance_tte-matrix.txt`),
+      `tests/unit/test_tte.py`, `tests/unit/test_session_tte.py`,
+      neighbor compositing in `TestBlitGrid`/`TestTteTransitionFrame`,
+      `tests/acceptance/M6_tte.py`
 - Acceptance: goldens match; TTE failure path degrades without crash
+  (M6_tte.py green headlessly)
 
-## M7 — Diagram plugins — Status: pending  (size: M)  (needs M5 raster pipeline)
+## M7 — Diagram plugins — Status: implementing  (size: M)
 
 - [ ] Plugin API + `RenderRequest` contract (pixels only) (FR-DIAGRAM-01)
 - [ ] Registry: builtins + entry points + local dirs (FR-DIAGRAM-02)

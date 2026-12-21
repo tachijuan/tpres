@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from tpres.anim.morph import ElementPlacement
+from tpres.anim.tte import TteAdapter, overlay_tte, tte_effect_name
 from tpres.canvas.canvas import Canvas, Rect
 from tpres.canvas.cell import RGB, Attrs, TextStyle, blend
 from tpres.canvas.image import (
@@ -52,8 +53,10 @@ SLIDE_IN_COLUMNS = 10
 def _entrance_effect(element: Element) -> str | None:
     """Resolve an element's entrance effect name, or None when unanimated.
 
-    ``tte:<name>`` effects are driven by the M6 adapter (FR-ANIM-06); until
-    then they degrade to ``fade-in`` (NFR-07).
+    ``tte:<name>`` effects are driven by the :mod:`tpres.anim.tte` adapter
+    (FR-ANIM-06): the underlying text fades in via ``fade-in`` while the
+    adapter overlays the effect. When the drive fails (unknown effect, no
+    TTE install) the fade-in *is* the degradation (NFR-07).
     """
     if element.anim is None:
         return None
@@ -136,7 +139,9 @@ class SlideRenderer:
     *protocol* selects the image path (FR-RENDER-03): ``halfblock`` (default)
     rasterizes images into cells; ``iterm2``/``kitty``/``sixel`` additionally
     store payload references for the frame serializer. *truecolor* degrades
-    SGR colors to 256 approximations (FR-RENDER-02).
+    SGR colors to 256 approximations (FR-RENDER-02). *tte* is the FR-ANIM-06
+    effect adapter for ``anim=tte:<name>`` entrances; one is created when not
+    injected (sessions share theirs so drives are cached once per process).
     """
 
     width: int
@@ -145,11 +150,13 @@ class SlideRenderer:
     style: Style | None = None
     protocol: str = "halfblock"
     truecolor: bool = True
+    tte: TteAdapter | None = None
 
     def __post_init__(self) -> None:
         self._payload_protocol = get_protocol(self.protocol)
         self._truecolor = self.truecolor
         self._image_cache = ImageCache()
+        self._tte = self.tte if self.tte is not None else TteAdapter()
         style = self.style if self.style is not None else load_style("default")
         self.style = style
         palette = style.palette
@@ -258,6 +265,15 @@ class SlideRenderer:
         if self._effective.status_bar:
             self._render_status_bar(canvas, deck, slide, index, style_name)
         return canvas
+
+    def content_rect(self) -> Rect:
+        """The content-area rect under the effective style (FR-RENDER-01).
+
+        Exposed for animation code that needs a stable overlay region
+        (M6 TTE transitions, FR-ANIM-06).
+        """
+        area = content_area(self.width, self.height, margin=self._effective.margin)
+        return Rect(area.x, area.y, area.w, area.h)
 
     def element_rects(self, deck: Deck, slide: Slide) -> list[Rect]:
         """Per-element cell rects under the static layout (M4 Magic Move).
@@ -413,6 +429,7 @@ class SlideRenderer:
         for row, runs in enumerate(lines):
             for text, style in runs:
                 canvas.blit_text(text, x, y + row, self._on_bg(style), opacity=opacity)
+        self._tte_overlay(canvas, element, x, y, lines, progress)
 
     def _placeholder_label(self, element: Element) -> str:
         if element.kind is ElementKind.DIAGRAM:
@@ -571,6 +588,34 @@ class SlideRenderer:
         for row, runs in enumerate(lines):
             for text, style in runs:
                 canvas.blit_text(text[:width], x, y + row, self._on_bg(style), opacity=opacity)
+        self._tte_overlay(canvas, element, x, y, lines, progress)
+
+    def _tte_overlay(
+        self, canvas: Canvas, element: Element, x: int, y: int, lines: list, progress: float
+    ) -> None:
+        """Overlay a driven TTE entrance effect on an element's region (FR-ANIM-06).
+
+        The element's own text has already faded in underneath (``tte:`` maps
+        to ``fade-in`` in :func:`_entrance_effect`); the TTE frame sampled at
+        *progress* composites over the element's rect. The overlay is skipped
+        at ``progress >= 1.0`` so settled renders stay byte-identical to the
+        static path, and any drive failure is a no-op — the fade-in *is* the
+        degradation (NFR-07); the adapter logs the warning (FR-ANIM-06).
+        """
+        if element.anim is None or progress <= 0.0 or progress >= 1.0:
+            return
+        effect = tte_effect_name(element.anim.name)
+        if effect is None:
+            return
+        text = element.text
+        width = max((sum(len(run_text) for run_text, _ in runs) for runs in lines), default=0)
+        height = len(lines)
+        if width < 1 or height < 1 or not text.strip():
+            return
+        run = self._tte.drive(effect, text, width, height)
+        if run is None:
+            return  # adapter warned; fade-in remains the graceful path
+        overlay_tte(canvas, run, progress, Rect(x, y, width, height), opacity=element.opacity)
 
     def _render_status_bar(
         self, canvas: Canvas, deck: Deck, slide: Slide, index: int, style_name: str

@@ -26,6 +26,7 @@ handlers.
 from __future__ import annotations
 
 import atexit
+import logging
 import math
 import os
 import signal
@@ -37,7 +38,14 @@ from dataclasses import dataclass, field
 from tpres.anim.morph import ElementPlacement, MorphMatch, match_slides, morph_frame
 from tpres.anim.timeline import DEFAULT_FPS
 from tpres.anim.transitions import is_animated, transition_frame
-from tpres.canvas.canvas import Canvas
+from tpres.anim.tte import (
+    TteAdapter,
+    TteRun,
+    is_tte,
+    tte_effect_name,
+    tte_transition_frame,
+)
+from tpres.canvas.canvas import Canvas, Rect
 from tpres.canvas.cell import RGB, Cell, TextStyle
 from tpres.deck.model import Deck, Slide, Transition
 from tpres.gfx.detect import GfxSupport, detect_gfx
@@ -52,6 +60,9 @@ from tpres.style.model import Style
 # Default entrance duration for `anim:` elements without `dur=` (FR-ANIM-03);
 # matches the style transition default so decks animate at one consistent cadence.
 DEFAULT_ANIM_DUR_MS = 500
+
+
+_LOG = logging.getLogger("tpres.present.session")
 
 
 def _monotonic_ms() -> float:
@@ -83,6 +94,23 @@ class _MorphState:
     placements_a: list[ElementPlacement]
     placements_b: list[ElementPlacement]
     match: MorphMatch
+    start_ms: float
+
+
+@dataclass
+class _TteState:
+    """An in-flight TTE transition (FR-ANIM-06).
+
+    The effect run was driven once at slide entry through the shared
+    :class:`~tpres.anim.tte.TteAdapter`, so frames are pure functions of
+    elapsed time (NFR-05 determinism).
+    """
+
+    effect: str
+    dur_ms: int
+    source: Canvas  # fully-rendered canvas of the slide being left
+    run: TteRun
+    region: Rect  # overlay region (content area) on the transition canvas
     start_ms: float
 
 
@@ -126,6 +154,9 @@ class Session:
     # Terminal graphics capabilities (FR-RENDER-04); detected from the
     # environment when not injected (tests and headless runs inject).
     gfx: GfxSupport | None = None
+    # TTE effect adapter (FR-ANIM-06); one is created when not injected.
+    # Injected so a session and its renderer share a single drive cache.
+    tte: TteAdapter | None = None
 
     style: Style = field(init=False)
     index: int = 0
@@ -137,9 +168,11 @@ class Session:
     _message: str = ""
     _decoder: KeyDecoder = field(default_factory=KeyDecoder)
     _renderer: SlideRenderer = field(init=False)
-    # Animation state (FR-ANIM-01..04).
+    _tte_adapter: TteAdapter = field(init=False, repr=False)
+    # Animation state (FR-ANIM-01..06).
     _transition: _TransitionState | None = field(default=None, init=False, repr=False)
     _morph: _MorphState | None = field(default=None, init=False, repr=False)
+    _tte: _TteState | None = field(default=None, init=False, repr=False)
     _frag_order: list[int] = field(default_factory=list, init=False, repr=False)
     _frag_shown: int = field(default=0, init=False, repr=False)
     _frag_revealed_at: list[float] = field(default_factory=list, init=False, repr=False)
@@ -151,6 +184,7 @@ class Session:
         if self.gfx is None:
             self.gfx = detect_gfx(size=(self.width, self.height))
         self.style = load_style(self.style_name)
+        self._tte_adapter = self.tte if self.tte is not None else TteAdapter()
         self._renderer = SlideRenderer(
             self.width,
             self.height,
@@ -158,6 +192,7 @@ class Session:
             style=self.style,
             protocol=self.gfx.protocol,
             truecolor=self.gfx.truecolor,
+            tte=self._tte_adapter,
         )
         if self.deck.slides:
             self._enter_slide(0, source=None)
@@ -202,9 +237,18 @@ class Session:
         if self._morph is not None:
             elapsed = now - self._morph.start_ms
             if elapsed < self._morph.dur_ms:
+                # TTE+morph composition (FR-ANIM-06): when destination
+                # fragments are in flight, the target side is rendered with
+                # their current reveals, so entrance effects — including
+                # driven TTE effects — animate *during* the Magic Move tween
+                # instead of popping after it (ARCH §5: both timelines are
+                # sampled from one clock into one frame). With no fragments
+                # the pre-rendered static target is used unchanged.
+                reveals = self._fragment_reveals(now)
+                target = self._slide_canvas(reveals) if reveals else self._morph.target
                 canvas = morph_frame(
                     self._morph.source,
-                    self._morph.target,
+                    target,
                     self._morph.placements_a,
                     self._morph.placements_b,
                     self._morph.match,
@@ -212,6 +256,19 @@ class Session:
                 )
                 return self._overlay(canvas)
             self._morph = None
+        if self._tte is not None:
+            elapsed = now - self._tte.start_ms
+            if elapsed < self._tte.dur_ms:
+                target = self._slide_canvas(self._fragment_reveals(now))
+                canvas = tte_transition_frame(
+                    self._tte.source,
+                    target,
+                    self._tte.run,
+                    elapsed / self._tte.dur_ms,
+                    self._tte.region,
+                )
+                return self._overlay(canvas)
+            self._tte = None
         if self._transition is not None:
             elapsed = now - self._transition.start_ms
             if elapsed < self._transition.dur_ms:
@@ -278,6 +335,7 @@ class Session:
         transition = self.transition_for(slide)
         self._transition = None
         self._morph = None
+        self._tte = None
         if source is not None and prev_index is not None:
             prev = self.deck.slides[prev_index]
             match = match_slides(prev, slide)
@@ -304,6 +362,17 @@ class Session:
                 return
         if (
             source is not None
+            and is_tte(transition.name)
+            and transition.dur_ms is not None
+            and transition.dur_ms > 0
+        ):
+            tte_started = self._start_tte(source, slide, transition, now)
+            if tte_started:
+                return
+            # FR-ANIM-06: a failing TTE effect degrades to a plain fade.
+            transition = Transition(name="fade", dur_ms=transition.dur_ms)
+        if (
+            source is not None
             and is_animated(transition.name)
             and transition.dur_ms is not None
             and transition.dur_ms > 0
@@ -311,6 +380,38 @@ class Session:
             self._transition = _TransitionState(
                 name=transition.name, dur_ms=transition.dur_ms, source=source, start_ms=now
             )
+
+    def _start_tte(self, source: Canvas, slide: Slide, transition: Transition, now: float) -> bool:
+        """Start a ``tte:<name>`` transition (FR-ANIM-06); False on failure.
+
+        The effect is driven once here — over the destination slide's title,
+        through the shared adapter — so every sampled frame is a pure
+        function of elapsed time (NFR-05). A failed drive (unknown effect,
+        no text, TTE error) returns False and the caller degrades the
+        transition to a plain fade, with the adapter's warning as the report
+        (NFR-07: never crash a live presentation).
+        """
+        effect = tte_effect_name(transition.name) or ""
+        text = slide.title.strip()
+        region = self._renderer.content_rect()
+        run = (
+            self._tte_adapter.drive(effect, text, region.w, region.h)
+            if text and region.w > 0 and region.h > 0
+            else None
+        )
+        if run is None or transition.dur_ms is None:
+            if run is None:
+                _LOG.warning("transition %r unavailable — degrading to fade", transition.name)
+            return False
+        self._tte = _TteState(
+            effect=effect,
+            dur_ms=transition.dur_ms,
+            source=source,
+            run=run,
+            region=region,
+            start_ms=now,
+        )
+        return True
 
     def _scheduled_reveal_ms(self, order: int) -> float:
         """Wall-clock ms at which fragment *order* reveals on slide entry.
@@ -365,6 +466,10 @@ class Session:
                 candidates.append(end)
         if self._morph is not None:
             end = self._morph.start_ms + self._morph.dur_ms
+            if end > now:
+                candidates.append(end)
+        if self._tte is not None:
+            end = self._tte.start_ms + self._tte.dur_ms
             if end > now:
                 candidates.append(end)
         if self._frag_shown < len(self._frag_order):

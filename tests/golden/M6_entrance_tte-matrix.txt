@@ -1,0 +1,53 @@
+tte:matrix t=0.25
+  ﾆﾊﾕ ﾐ+*ｿﾕ_ｱt                                              
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden TTE                                    default 
+[2J===FRAME===
+tte:matrix t=0.5
+  ﾆﾗﾕ.ﾐ+ｷｿﾕ_ｱ_                                              
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden TTE                                    default 
+[2J===FRAME===
+tte:matrix t=0.75
+  ﾆﾗﾕ.ﾐ+ｷﾐﾕ_ｱ_                                              
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden TTE                                    default 

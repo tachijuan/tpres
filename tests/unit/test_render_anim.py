@@ -116,8 +116,8 @@ class TestEntranceEffects:
         final = next(line for line in settled.splitlines() if "moving" in line)
         assert final.index("moving") == 2
 
-    def test_tte_names_degrade_to_fade_in(self) -> None:
-        """FR-ANIM-06/NFR-07: tte:* renders as fade-in until the M6 adapter."""
+    def test_tte_matrix_overlays_effect(self) -> None:
+        """FR-ANIM-06: tte:matrix drives the adapter and overlays the effect."""
         deck = _deck()
         renderer = _renderer()
         slide = deck.slides[1]
@@ -125,7 +125,30 @@ class TestEntranceEffects:
         tte = renderer.render_anim(deck, slide, 1, reveals={0: 0.5})
         slide.elements[0].anim = AnimSpec(name="fade-in", dur_ms=200)
         fade = renderer.render_anim(deck, slide, 1, reveals={0: 0.5})
+        # The driven effect adds glyphs over the faded-in text — strictly
+        # more content than the plain fade-in degradation.
+        assert tte.render() != fade.render()
+        assert tte.text_grid() != fade.text_grid()
+
+    def test_unknown_tte_degrades_to_fade_in(self) -> None:
+        """FR-ANIM-06/NFR-07: a failing tte effect degrades to fade-in."""
+        deck = _deck()
+        renderer = _renderer()
+        slide = deck.slides[1]
+        slide.elements[0].anim = AnimSpec(name="tte:no_such_effect", dur_ms=200)
+        tte = renderer.render_anim(deck, slide, 1, reveals={0: 0.5})
+        slide.elements[0].anim = AnimSpec(name="fade-in", dur_ms=200)
+        fade = renderer.render_anim(deck, slide, 1, reveals={0: 0.5})
         assert tte.render() == fade.render()
+
+    def test_tte_settled_equals_static(self) -> None:
+        """FR-ANIM-06: at progress 1.0 the tte overlay is identity (static)."""
+        deck = _deck()
+        renderer = _renderer()
+        slide = deck.slides[1]
+        slide.elements[0].anim = AnimSpec(name="tte:matrix", dur_ms=200)
+        settled = renderer.render_anim(deck, slide, 1, reveals={0: 1.0})
+        assert settled.render() == renderer.render(deck, slide, 1).render()
 
     def test_placeholder_image_fades_in(self) -> None:
         deck = parse_text("<!-- tpres anim=fade-in -->\n\n![pic](pic.png)\n", file="img.md")

@@ -14,8 +14,10 @@ Resolution happens in
 ``morph`` (FR-ANIM-04/05) is element-aware and lives in
 :mod:`tpres.anim.morph` — the session drives it with resolved element
 identity, so through this generic canvas-only path it degrades to ``cut``
-(NFR-07). ``tte:<name>`` (FR-ANIM-06) lands in M6 and likewise degrades to
-``cut`` until then.
+(NFR-07). ``tte:<name>`` (FR-ANIM-06) is driven by the session through
+:mod:`tpres.anim.tte` (a driven effect needs input text, which canvases
+alone do not carry), so through this generic path it likewise degrades to
+``cut`` (NFR-07).
 """
 
 from __future__ import annotations
