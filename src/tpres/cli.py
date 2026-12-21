@@ -17,8 +17,11 @@ slide named by ``$TPRES_SLIDE`` (1-based deck index, FR-EDIT-03).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import logging
 import os
 import sys
+import tempfile
 
 from tpres import __version__
 
@@ -86,6 +89,32 @@ def _env_start_index() -> int:
     return 0
 
 
+@contextlib.contextmanager
+def _console_quiet_logs() -> object:
+    """Route ``tpres`` log records to a file while a TTY owns the console.
+
+    Plugin warnings reach stderr through logging's last-resort handler, which
+    lands *inside* the alt-screen frame stream and paints stray text over
+    slides (field report, post-v0.1.0). The log file keeps the diagnostics;
+    headless runs keep printing to stderr as before.
+    """
+    log = logging.getLogger("tpres")
+    if log.handlers or not sys.stdout.isatty():
+        yield
+        return
+    path = os.path.join(tempfile.gettempdir(), f"tpres-{os.getpid()}.log")
+    handler = logging.FileHandler(path)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s: %(message)s"))
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        yield
+    finally:
+        log.removeHandler(handler)
+        log.propagate = True
+        handler.close()
+
+
 def cmd_present(args: argparse.Namespace) -> int:
     """Present a deck interactively (FR-CLI-01, FR-NAV-*).
 
@@ -123,7 +152,8 @@ def cmd_present(args: argparse.Namespace) -> int:
 
         watcher = DeckWatcher(args.deck)  # FR-EDIT-04
     try:
-        session.run(watch=watcher)
+        with _console_quiet_logs():
+            session.run(watch=watcher)
     except OSError as exc:
         print(f"tpres: terminal error: {exc}", file=sys.stderr)
         return 1

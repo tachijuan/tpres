@@ -7,8 +7,9 @@ plugin names the gap and the renderer draws the placeholder box
 (FR-DIAGRAM-05).
 
 Sources that already contain ``\\documentclass`` are compiled as-is; bare
-sources are wrapped in a standalone math document (amsmath/amssymb/tikz
-available).
+sources are wrapped in a minimal article document (amsmath/amssymb/tikz
+available) whose page margins are trimmed after rasterization — TeX's
+black-on-white output is inverted so dark slide styles stay readable.
 """
 
 from __future__ import annotations
@@ -16,16 +17,21 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from tpres.canvas.image import RasterImage, invert_rgb, transparentize_background
 from tpres.diagrams.plugin_api import RenderRequest, SubprocessDiagramPlugin
 
 _LATEX_ENGINES = ("tectonic", "pdflatex")
 _RASTERIZER = "pdftoppm"
 _RASTER_DPI = 150
 
-_DOCUMENT = """\\documentclass[border=8pt]{standalone}
+#: article, not standalone: standalone.cls + ``align*`` crashes tectonic's
+#: XeTeX with "Missing \endgroup" (field failure); article compiles, and the
+#: postprocess step trims the page margins instead of the class doing it.
+_DOCUMENT = """\\documentclass{article}
 \\usepackage{amsmath}
 \\usepackage{amssymb}
 \\usepackage{tikz}
+\\pagestyle{empty}
 \\begin{document}
 \\begin{align*}
 {source}
@@ -64,6 +70,11 @@ class LatexPlugin(SubprocessDiagramPlugin):
         # ``pdftoppm -singlefile`` names its output after the PDF stem.
         return "source.png"
 
+    def postprocess(self, img: RasterImage) -> RasterImage:
+        # TeX renders black-on-white; slides are dark. Invert, then flood
+        # the (now black) background to transparent and trim the page.
+        return transparentize_background(invert_rgb(img), dark=True)
+
     def build_commands(
         self, source_path: Path, output_path: Path, request: RenderRequest
     ) -> list[list[str]]:
@@ -87,7 +98,10 @@ class LatexPlugin(SubprocessDiagramPlugin):
             "-singlefile",
             "-r",
             str(_RASTER_DPI),
-            str(pdf.with_suffix("")),
+            str(pdf),
+            # pdftoppm needs an explicit output *prefix* (it appends .png);
+            # with only the PDF it writes the raster to stdout instead.
+            str(output_path.with_suffix("")),
         ]
         return [compile_cmd, raster_cmd]
 

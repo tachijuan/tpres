@@ -53,8 +53,12 @@ class DiagramCache:
 
     @staticmethod
     def cache_key(plugin: str, source: str, fmt: str, width: int, height: int) -> str:
-        """``sha256(plugin + source + fmt + w + h)`` (FR-DIAGRAM-03)."""
-        payload = "\x00".join((plugin, source, fmt, str(width), str(height)))
+        """``sha256(schema + plugin + source + fmt + w + h)`` (FR-DIAGRAM-03).
+
+        The leading schema token invalidates entries cached before a
+        postprocessing change (field fix: white diagram backgrounds).
+        """
+        payload = "\x00".join(("2", plugin, source, fmt, str(width), str(height)))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def path(self, key: str) -> Path:

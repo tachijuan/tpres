@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tpres.diagrams.builtin import mermaid as mermaid_module
 from tpres.diagrams.builtin.chem import PLUGIN as CHEM_PLUGIN
 from tpres.diagrams.builtin.d2 import PLUGIN as D2_PLUGIN
 from tpres.diagrams.builtin.latex import PLUGIN as LATEX_PLUGIN
@@ -58,7 +59,8 @@ class TestCommandTemplates:
         argv = D2_PLUGIN.build_command(Path("in.d2"), Path("out.png"), _request())
         assert argv == [D2_PLUGIN.binary, "in.d2", "out.png"]
 
-    def test_mermaid_template_carries_the_request_size(self) -> None:
+    def test_mermaid_template_legacy_flags(self, monkeypatch) -> None:
+        monkeypatch.setattr(mermaid_module, "_SIZE_SUPPORT", False)
         argv = MERMAID_PLUGIN.build_command(Path("in.mmd"), Path("out.png"), _request(6, 4))
         assert argv[0] == "mmdc"
         assert argv[argv.index("-i") + 1] == "in.mmd"
@@ -66,13 +68,29 @@ class TestCommandTemplates:
         assert argv[argv.index("-w") + 1] == str(6 * 8)
         assert argv[argv.index("-H") + 1] == str(4 * 16)
 
-    def test_chemistry_template(self) -> None:
+    def test_mermaid_template_size_flag_when_supported(self, monkeypatch) -> None:
+        # mmdc 12 replaced -w/-H with --size WxH (field failure on 12.2.0).
+        monkeypatch.setattr(mermaid_module, "_SIZE_SUPPORT", True)
+        argv = MERMAID_PLUGIN.build_command(Path("in.mmd"), Path("out.png"), _request(6, 4))
+        assert argv[argv.index("--size") + 1] == f"{6 * 8}x{4 * 16}"
+        assert "-w" not in argv
+
+    def test_chemistry_template_smiles(self) -> None:
+        # obabel trusts the file extension otherwise; raw SMILES in a .mol
+        # file parses as nothing (field failure), so state the format.
         argv = CHEM_PLUGIN.build_command(Path("in.mol"), Path("out.png"), _request())
-        assert argv == [CHEM_PLUGIN.binary, "in.mol", "-O", "out.png"]
+        assert argv == [CHEM_PLUGIN.binary, "-ismi", "in.mol", "-opng", "-O", "out.png"]
+
+    def test_chemistry_template_molfile(self) -> None:
+        mol = "ethanol\n\n  0  0  0  0  0  0\n  1  C\n\nM  END\n"
+        req = RenderRequest(source=mol, fmt="png", width_cells=6, height_cells=4)
+        argv = CHEM_PLUGIN.build_command(Path("in.mol"), Path("out.png"), req)
+        assert argv[1] == "-imol"
 
     def test_latex_wraps_bare_sources(self) -> None:
         wrapped = LATEX_PLUGIN.prepare_source("x^2 + y^2 = z^2")
-        assert "\\documentclass" in wrapped
+        # standalone.cls + align* crashes tectonic's XeTeX: use article.
+        assert "\\documentclass{article}" in wrapped
         assert "x^2 + y^2 = z^2" in wrapped
 
     def test_latex_keeps_full_documents(self) -> None:
@@ -106,6 +124,23 @@ Image.new("RGBA", (8, 16), (0, 200, 0, 255)).save(sys.argv[-1], format="PNG")
         assert (img.width, img.height) == (48, 64)  # exact requested pixels
         assert img.pixel(0, 0) == (0, 200, 0)
 
+    def test_d2_white_background_becomes_transparent(self, monkeypatch, tmp_path) -> None:
+        # d2's PNG export flattens onto opaque white (field failure: white
+        # box on dark slides); postprocess flood-fills it to alpha 0.
+        _write_script(
+            tmp_path / "bin" / "d2",
+            """
+import sys
+from PIL import Image
+
+Image.new("RGBA", (8, 8), (255, 255, 255, 255)).save(sys.argv[-1], format="PNG")
+""",
+        )
+        monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+        img = D2_PLUGIN.render(_request(4, 4))
+        assert img is not None
+        assert img.pixels[3] == 0  # corner alpha cleared
+
     def test_mermaid_renders_at_requested_size(self, monkeypatch, tmp_path) -> None:
         _write_script(
             tmp_path / "bin" / "mmdc",
@@ -114,8 +149,14 @@ import sys
 from PIL import Image
 
 argv = sys.argv
-width = int(argv[argv.index("-w") + 1])
-height = int(argv[argv.index("-H") + 1])
+if "--help" in argv:
+    print("Usage: mmdc [-i in] [-o out] [-b bg] [--size WxH]")
+    sys.exit(0)
+if "--size" in argv:
+    width, height = (int(v) for v in argv[argv.index("--size") + 1].split("x"))
+else:
+    width = int(argv[argv.index("-w") + 1])
+    height = int(argv[argv.index("-H") + 1])
 out = argv[argv.index("-o") + 1]
 Image.new("RGBA", (width, height), (200, 0, 200, 255)).save(out, format="PNG")
 """,
@@ -171,7 +212,8 @@ Image.new("RGBA", (16, 16), (220, 120, 0, 255)).save(stem + ".png", format="PNG"
         img = LATEX_PLUGIN.render(_request(5, 5))
         assert img is not None
         assert (img.width, img.height) == (40, 80)
-        assert img.pixel(0, 0) == (220, 120, 0)
+        # postprocess inverts TeX's black-on-white for dark slide styles.
+        assert img.pixel(0, 0) == (255 - 220, 255 - 120, 255 - 0)
 
     def test_latex_without_a_rasterizer_is_unavailable(self, monkeypatch, tmp_path) -> None:
         # Only the LaTeX engine exists: the chain still degrades (NFR-07).

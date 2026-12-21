@@ -108,7 +108,13 @@ class TestSlideRendering:
         assert "rocket.png" in grid
 
     def test_diagram_placeholder_names_language(self) -> None:
-        grid = render("```d2\na -> b\n```\n")
+        # An empty registry exercises the placeholder contract (FR-DIAGRAM-05)
+        # deterministically, regardless of which backends are installed.
+        from tpres.diagrams.registry import DiagramRegistry
+
+        deck = parse_text("```d2\na -> b\n```\n", file="t.md")
+        renderer = SlideRenderer(60, 16, diagrams=DiagramRegistry())
+        grid = renderer.render(deck, deck.slides[0], 0, "default").text_grid()
         assert "diagram" in grid
         assert "d2" in grid
 

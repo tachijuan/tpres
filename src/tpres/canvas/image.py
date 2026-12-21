@@ -228,3 +228,78 @@ class ImageCache:
             return f"{path}:{stat.st_mtime_ns}:{stat.st_size}"
         except OSError:
             return f"{path}:missing"
+
+
+def invert_rgb(img: RasterImage) -> RasterImage:
+    """Invert every RGB channel (alpha preserved).
+
+    Used to turn TeX's black-on-white output into light-on-dark for the
+    dark slide styles before :func:`transparentize_background` removes the
+    (now black) background.
+    """
+    out = bytearray(img.pixels)
+    for i in range(0, len(out), 4):
+        out[i] = 255 - out[i]
+        out[i + 1] = 255 - out[i + 1]
+        out[i + 2] = 255 - out[i + 2]
+    return RasterImage(width=img.width, height=img.height, pixels=bytes(out))
+
+
+def trim_transparent(img: RasterImage, margin: int = 2) -> RasterImage:
+    """Crop fully transparent border rows/cols, keeping *margin* px around content."""
+    from PIL import Image
+
+    im = Image.frombytes("RGBA", (img.width, img.height), img.pixels)
+    bbox = im.getchannel("A").getbbox()
+    if bbox is None:
+        return img
+    x0, y0, x1, y1 = bbox
+    x0, y0 = max(0, x0 - margin), max(0, y0 - margin)
+    x1, y1 = min(img.width, x1 + margin), min(img.height, y1 + margin)
+    cropped = im.crop((x0, y0, x1, y1))
+    return RasterImage(width=cropped.width, height=cropped.height, pixels=cropped.tobytes())
+
+
+def transparentize_background(
+    img: RasterImage, *, dark: bool = False, tolerance: int = 15
+) -> RasterImage:
+    """Flood-fill the background from the four corners to alpha 0, then trim.
+
+    Background pixels are fully transparent or (opaque and) near-white
+    (*dark=False* — the common case for d2/obabel/TeX exports) or near-black
+    (*dark=True*, e.g. after :func:`invert_rgb`). Flood-fill — not a global
+    chroma key — so white strokes *inside* the diagram survive.
+    """
+    from collections import deque
+
+    from PIL import Image
+
+    im = Image.frombytes("RGBA", (img.width, img.height), img.pixels)
+    w, h = im.size
+    px = im.load()
+
+    def is_bg(x: int, y: int) -> bool:
+        r, g, b, a = px[x, y]
+        if a <= 8:
+            return True
+        if a < 248:
+            return False
+        return max(r, g, b) <= tolerance if dark else min(r, g, b) >= 255 - tolerance
+
+    seen = bytearray(w * h)
+    queue: deque[tuple[int, int]] = deque()
+    for sx, sy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if is_bg(sx, sy):
+            seen[sy * w + sx] = 1
+            queue.append((sx, sy))
+    while queue:
+        x, y = queue.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and is_bg(nx, ny):
+                seen[ny * w + nx] = 1
+                queue.append((nx, ny))
+    out = bytearray(img.pixels)
+    for i in range(w * h):
+        if seen[i]:
+            out[i * 4 + 3] = 0
+    return trim_transparent(RasterImage(width=w, height=h, pixels=bytes(out)))

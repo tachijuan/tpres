@@ -147,6 +147,15 @@ class SubprocessDiagramPlugin:
     def hints(self) -> PluginHints:
         return PluginHints()
 
+    def postprocess(self, img: RasterImage) -> RasterImage:
+        """Hook: adjust decoded pixels before resampling (default identity).
+
+        Reference plugins override this so opaque tool backgrounds (d2 and
+        obabel flatten onto white; TeX onto white) read correctly on dark
+        slide styles — flood-filled to transparency, then trimmed.
+        """
+        return img
+
     def render(self, request: RenderRequest) -> RasterImage | None:
         if not self.available():
             logger.warning(
@@ -196,7 +205,7 @@ class SubprocessDiagramPlugin:
                 self.output_suffix,
             )
             return None
-        return scale_raster(img, request.width_px, request.height_px)
+        return scale_raster(self.postprocess(img), request.width_px, request.height_px)
 
     def _execute(self, argv: list[str]) -> bool:
         """Run one command; False on any failure (already logged)."""
