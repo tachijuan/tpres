@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from tpres.diagrams.builtin import mermaid as mermaid_module
 from tpres.diagrams.builtin.chem import PLUGIN as CHEM_PLUGIN
 from tpres.diagrams.builtin.d2 import PLUGIN as D2_PLUGIN
 from tpres.diagrams.builtin.latex import PLUGIN as LATEX_PLUGIN
@@ -53,27 +52,26 @@ class TestPluginMetadata:
                 # FR-DIAGRAM-05: the reason names what is missing.
                 assert plugin.unavailable_reason()
 
+    def test_aspect_hints_bias_wide_diagrams(self) -> None:
+        # Flow layout uses preferred_aspect to size default diagram boxes;
+        # mermaid flowcharts and display equations are wide (field failure).
+        assert MERMAID_PLUGIN.hints().preferred_aspect is not None
+        assert LATEX_PLUGIN.hints().preferred_aspect is not None
+
 
 class TestCommandTemplates:
     def test_d2_template(self) -> None:
         argv = D2_PLUGIN.build_command(Path("in.d2"), Path("out.png"), _request())
         assert argv == [D2_PLUGIN.binary, "in.d2", "out.png"]
 
-    def test_mermaid_template_legacy_flags(self, monkeypatch) -> None:
-        monkeypatch.setattr(mermaid_module, "_SIZE_SUPPORT", False)
+    def test_mermaid_template_is_natural_size(self) -> None:
+        # Pinning the size squishes wide flowcharts into vertical-stripe
+        # label wraps; the render stays natural and tpres resamples.
         argv = MERMAID_PLUGIN.build_command(Path("in.mmd"), Path("out.png"), _request(6, 4))
         assert argv[0] == "mmdc"
         assert argv[argv.index("-i") + 1] == "in.mmd"
         assert argv[argv.index("-o") + 1] == "out.png"
-        assert argv[argv.index("-w") + 1] == str(6 * 8)
-        assert argv[argv.index("-H") + 1] == str(4 * 16)
-
-    def test_mermaid_template_size_flag_when_supported(self, monkeypatch) -> None:
-        # mmdc 12 replaced -w/-H with --size WxH (field failure on 12.2.0).
-        monkeypatch.setattr(mermaid_module, "_SIZE_SUPPORT", True)
-        argv = MERMAID_PLUGIN.build_command(Path("in.mmd"), Path("out.png"), _request(6, 4))
-        assert argv[argv.index("--size") + 1] == f"{6 * 8}x{4 * 16}"
-        assert "-w" not in argv
+        assert "-w" not in argv and "-H" not in argv and "--size" not in argv
 
     def test_chemistry_template_smiles(self) -> None:
         # obabel trusts the file extension otherwise; raw SMILES in a .mol
@@ -149,14 +147,13 @@ import sys
 from PIL import Image
 
 argv = sys.argv
-if "--help" in argv:
-    print("Usage: mmdc [-i in] [-o out] [-b bg] [--size WxH]")
-    sys.exit(0)
 if "--size" in argv:
     width, height = (int(v) for v in argv[argv.index("--size") + 1].split("x"))
-else:
+elif "-w" in argv:
     width = int(argv[argv.index("-w") + 1])
     height = int(argv[argv.index("-H") + 1])
+else:
+    width, height = 200, 100  # natural-size render
 out = argv[argv.index("-o") + 1]
 Image.new("RGBA", (width, height), (200, 0, 200, 255)).save(out, format="PNG")
 """,
@@ -212,8 +209,10 @@ Image.new("RGBA", (16, 16), (220, 120, 0, 255)).save(stem + ".png", format="PNG"
         img = LATEX_PLUGIN.render(_request(5, 5))
         assert img is not None
         assert (img.width, img.height) == (40, 80)
-        # postprocess inverts TeX's black-on-white for dark slide styles.
-        assert img.pixel(0, 0) == (255 - 220, 255 - 120, 255 - 0)
+        # postprocess inverts TeX's black-on-white, then levels-boosts the
+        # anti-aliased mid-tones: invert(220,120,0)=(35,135,255); knee 150
+        # maps 35→59, 135→229, 255→255.
+        assert img.pixel(0, 0) == (59, 229, 255)
 
     def test_latex_without_a_rasterizer_is_unavailable(self, monkeypatch, tmp_path) -> None:
         # Only the LaTeX engine exists: the chain still degrades (NFR-07).

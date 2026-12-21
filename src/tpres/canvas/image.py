@@ -303,3 +303,33 @@ def transparentize_background(
         if seen[i]:
             out[i * 4 + 3] = 0
     return trim_transparent(RasterImage(width=w, height=h, pixels=bytes(out)))
+
+
+def levels(img: RasterImage, knee: int = 150) -> RasterImage:
+    """Brighten every channel at or above *knee* toward full white.
+
+    Rescues anti-aliased mid-tones (TeX strokes at terminal scale render as
+    gray mush) while leaving the black background at black.
+    """
+    out = bytearray(img.pixels)
+    for i in range(0, len(out), 4):
+        out[i] = min(255, out[i] * 255 // knee)
+        out[i + 1] = min(255, out[i + 1] * 255 // knee)
+        out[i + 2] = min(255, out[i + 2] * 255 // knee)
+    return RasterImage(width=img.width, height=img.height, pixels=bytes(out))
+
+
+def lift_dark_neutrals(img: RasterImage, max_luma: int = 140, max_sat: int = 50) -> RasterImage:
+    """Whiten opaque near-neutral dark pixels (black/gray atom labels).
+
+    Colored elements (CPK reds, blues) keep their hue; this only rescues the
+    monochrome labels that vanish on dark slide backgrounds.
+    """
+    out = bytearray(img.pixels)
+    for i in range(0, len(out), 4):
+        r, g, b, a = out[i], out[i + 1], out[i + 2], out[i + 3]
+        hi = max(r, g, b)
+        lo = min(r, g, b)
+        if a > 248 and hi <= max_luma and hi - lo <= max_sat:
+            out[i] = out[i + 1] = out[i + 2] = 255
+    return RasterImage(width=img.width, height=img.height, pixels=bytes(out))

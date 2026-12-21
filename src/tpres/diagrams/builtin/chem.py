@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tpres.canvas.image import RasterImage, transparentize_background
+from tpres.canvas.image import RasterImage, lift_dark_neutrals, transparentize_background
 from tpres.diagrams.plugin_api import RenderRequest, SubprocessDiagramPlugin
 
 _MOL_COUNTS_LINE = re.compile(r"^\s*\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s*$", re.M)
@@ -40,7 +40,9 @@ class ChemPlugin(SubprocessDiagramPlugin):
         return [self.binary, source_fmt, str(source_path), "-opng", "-O", str(output_path)]
 
     def postprocess(self, img: RasterImage) -> RasterImage:
-        return transparentize_background(img)
+        # White background to transparent; then whiten the monochrome atom
+        # labels (black/gray in CPK depictions) that vanish on dark slides.
+        return lift_dark_neutrals(transparentize_background(img))
 
 
 PLUGIN = ChemPlugin()

@@ -11,6 +11,8 @@ from __future__ import annotations
 from tpres.canvas.image import (
     RasterImage,
     invert_rgb,
+    levels,
+    lift_dark_neutrals,
     transparentize_background,
     trim_transparent,
 )
@@ -102,3 +104,44 @@ class TestTrimTransparent:
     def test_fully_transparent_is_unchanged(self) -> None:
         img = RasterImage(width=4, height=4, pixels=bytes([1, 2, 3, 0] * 16))
         assert trim_transparent(img) is img
+
+
+class TestLevels:
+    def test_boosts_above_knee_toward_white(self) -> None:
+        img = RasterImage(
+            width=3,
+            height=1,
+            pixels=bytes([128, 150, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]),
+        )
+        out = levels(img, knee=150)
+        assert out.pixels[0] == 217  # 128*255//150
+        assert out.pixels[1] == 255
+        assert out.pixels[8] == 0  # black background untouched
+
+
+class TestLiftDarkNeutrals:
+    def test_gray_label_whitens_colored_atom_kept(self) -> None:
+        img = RasterImage(
+            width=3,
+            height=1,
+            pixels=bytes(
+                [
+                    120,
+                    120,
+                    120,
+                    255,  # gray label -> white
+                    200,
+                    30,
+                    30,
+                    255,  # CPK red -> kept
+                    10,
+                    10,
+                    10,
+                    0,  # transparent -> kept
+                ]
+            ),
+        )
+        out = lift_dark_neutrals(img)
+        assert out.pixels[0:3] == bytes([255, 255, 255])
+        assert out.pixels[4:7] == bytes([200, 30, 30])
+        assert out.pixels[11] == 0  # transparent pixel untouched

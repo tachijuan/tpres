@@ -58,7 +58,7 @@ class DiagramCache:
         The leading schema token invalidates entries cached before a
         postprocessing change (field fix: white diagram backgrounds).
         """
-        payload = "\x00".join(("2", plugin, source, fmt, str(width), str(height)))
+        payload = "\x00".join(("3", plugin, source, fmt, str(width), str(height)))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def path(self, key: str) -> Path:

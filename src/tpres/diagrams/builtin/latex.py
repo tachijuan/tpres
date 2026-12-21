@@ -17,12 +17,14 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from tpres.canvas.image import RasterImage, invert_rgb, transparentize_background
-from tpres.diagrams.plugin_api import RenderRequest, SubprocessDiagramPlugin
+from tpres.canvas.image import RasterImage, invert_rgb, levels, transparentize_background
+from tpres.diagrams.plugin_api import PluginHints, RenderRequest, SubprocessDiagramPlugin
 
 _LATEX_ENGINES = ("tectonic", "pdflatex")
 _RASTERIZER = "pdftoppm"
-_RASTER_DPI = 150
+# 300 dpi: at 150 the thin math strokes are almost pure anti-aliasing, which
+# survives inversion as gray mush at terminal scale (field failure).
+_RASTER_DPI = 300
 
 #: article, not standalone: standalone.cls + ``align*`` crashes tectonic's
 #: XeTeX with "Missing \endgroup" (field failure); article compiles, and the
@@ -71,9 +73,13 @@ class LatexPlugin(SubprocessDiagramPlugin):
         return "source.png"
 
     def postprocess(self, img: RasterImage) -> RasterImage:
-        # TeX renders black-on-white; slides are dark. Invert, then flood
-        # the (now black) background to transparent and trim the page.
-        return transparentize_background(invert_rgb(img), dark=True)
+        # TeX renders black-on-white; slides are dark. Invert, boost the
+        # anti-aliased mid-tones to white, then flood the background.
+        return transparentize_background(levels(invert_rgb(img), knee=150), dark=True)
+
+    def hints(self) -> PluginHints:
+        # Display equations are wide and short; bias the flow box.
+        return PluginHints(preferred_aspect=4.5)
 
     def build_commands(
         self, source_path: Path, output_path: Path, request: RenderRequest
