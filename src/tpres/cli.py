@@ -1,7 +1,11 @@
 """tpres command-line interface.
 
-Subcommands are stubbed until their milestone lands (see docs/PLAN.md):
-present/edit (M1, M9), export/play (M8), style (M2), diag (M5, M7), lint (M9).
+`present` is live as of M1. Remaining subcommands are stubbed until their
+milestone lands (see docs/PLAN.md): edit (M9), export/play (M8), style (M2),
+diag (M5, M7), lint (M9).
+
+Exit codes (FR-CLI-02): 0 success; 1 runtime error (deck/style/terminal);
+2 usage error (argparse default).
 """
 
 from __future__ import annotations
@@ -56,9 +60,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def cmd_present(args: argparse.Namespace) -> int:
+    """Present a deck interactively (FR-CLI-01, FR-NAV-*)."""
+    from tpres.deck.parser import parse_deck
+    from tpres.present.session import Session
+
+    deck = parse_deck(args.deck)
+    for diagnostic in deck.diagnostics:
+        print(f"tpres: {diagnostic}", file=sys.stderr)
+    if not deck.slides:
+        print(f"tpres: deck has no slides: {args.deck}", file=sys.stderr)
+        return 1
+    # FR-PARSE-10: a deck with errors still presents (placeholder slides);
+    # FR-CLI-02: the run then exits 1 to signal the runtime error.
+    had_errors = bool(deck.errors)
+    style_name = args.style or deck.style or "default"
+    try:
+        session = Session(deck, style_name=style_name)
+        session.run()
+    except OSError as exc:  # terminal problems are runtime errors (FR-CLI-02)
+        print(f"tpres: terminal error: {exc}", file=sys.stderr)
+        return 1
+    return 1 if had_errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "present":
+        return cmd_present(args)
     print(f"tpres {args.command}: not implemented yet (see docs/PLAN.md)", file=sys.stderr)
     return 2
 

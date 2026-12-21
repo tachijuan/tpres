@@ -35,30 +35,30 @@ M5/M6/M7 are parallelizable where noted.
 - [x] Acceptance: `tpres --version` runs; `pytest` green; `ruff check` clean
 - [x] **Owner review gate: REQUIREMENTS.md §7 decisions confirmed** (2026-12-21: approved — status bar always on, auto-morph default off, speaker notes = M10 stretch, MIT license; Gitea remote deferred until after M1)
 
-## M1 — Parser + canvas + static presentation — Status: implementing  (size: L)
+## M1 — Parser + canvas + static presentation — Status: done  (verifier PASS 2026-12-21, docs/verify/M1.md; 4-terminal manual matrix = open owner item)
 
-- [ ] Deck model: `Deck`, `Slide`, `Element` (text/code/image/diagram/figlet),
+- [x] Deck model: `Deck`, `Slide`, `Element` (text/code/image/diagram/figlet),
       `Transition`, `AnimSpec`, `Notes` (FR-PARSE-01..03)
-- [ ] Markdown parser: `---` splitting, frontmatter, block parsing
+- [x] Markdown parser: `---` splitting, frontmatter, block parsing
       (headings/paragraphs/lists/code/inline images) (FR-PARSE-01,07,11)
-- [ ] Directive grammar `<!-- tpres ... -->`: parse + validate, warnings not errors
+- [x] Directive grammar `<!-- tpres ... -->`: parse + validate, warnings not errors
       (FR-PARSE-04,05,09)
-- [ ] Parse errors: `file:line:col` + placeholder slide, never a traceback
+- [x] Parse errors: `file:line:col` + placeholder slide, never a traceback
       (FR-PARSE-10)
-- [ ] `Canvas`: cells, `blit_text`, `fill`, `render()`, `diff()` batched single write
+- [x] `Canvas`: cells, `blit_text`, `fill`, `render()`, `diff()` batched single write
       (FR-RENDER-01,02,06,07)
-- [ ] Layout engine + text/heading/code rendering; alt-screen + cursor hide +
+- [x] Layout engine + text/heading/code rendering; alt-screen + cursor hide +
       crash-safe restore (FR-RENDER-09,10)
-- [ ] Input: termios raw mode + VT key decoder; keymap data table; session loop with
+- [x] Input: termios raw mode + VT key decoder; keymap data table; session loop with
       next/prev/Home/End/jump/B/W/Esc/Q (FR-NAV-01..03)
-- [ ] Status bar: `slide i/N`, title, style name (FR-NAV-04)
-- [ ] `examples/basic.md` presents end-to-end
-- [ ] Tests: parser/directive unit tests; golden-frame canvas-diff tests;
+- [x] Status bar: `slide i/N`, title, style name (FR-NAV-04)
+- [x] `examples/basic.md` presents end-to-end
+- [x] Tests: parser/directive unit tests; golden-frame canvas-diff tests;
       `tests/acceptance/M1_*` synthetic-key script driving the session state machine
 - Acceptance: present examples/basic.md in iTerm2/WezTerm/Kitty/Ghostty; pytest +
   ruff green; acceptance script exits 0
 
-## M2 — Style system — Status: pending  (size: M)
+## M2 — Style system — Status: implementing  (size: M)
 
 - [ ] `Style` dataclass + TOML loader: search order, `extends` recursion, deep-merge,
       strict validation errors (FR-STYLE-01..03,06)

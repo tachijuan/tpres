@@ -1,0 +1,696 @@
+"""Markdown deck parser (FR-PARSE-01..11).
+
+Hand-rolled block parser: the core dependency budget (NFR-01) leaves no room
+for a markdown library, and the tpres grammar is a small subset — ATX
+headings, paragraphs, lists, fenced code, inline images/links/styles
+(FR-PARSE-07). All tpres syntax lives in frontmatter or HTML comments, so
+deck files remain valid plain markdown (FR-PARSE-11).
+
+Parse errors never raise: a failed region becomes a placeholder slide with a
+``file:line:col`` diagnostic and the offending source line (FR-PARSE-10).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from tpres.deck.directives import (
+    Directive,
+    PendingDirectives,
+    apply_element_directives,
+    apply_slide_directive,
+    parse_directive,
+    split_directive_keys,
+)
+from tpres.deck.frontmatter import FrontmatterError, extract_frontmatter, parse_frontmatter
+from tpres.deck.model import (
+    Deck,
+    Diagnostic,
+    Element,
+    ElementKind,
+    Slide,
+    Span,
+)
+
+# ---------------------------------------------------------------------------
+# Diagram language registry (FR-PARSE-08). Plugins formally register in M7;
+# until then these names route fences to Diagram elements so authoring can
+# start, and unknown fences become Code elements.
+# ---------------------------------------------------------------------------
+
+_DIAGRAM_LANGUAGES: set[str] = {"d2", "mermaid", "latex", "math", "chem", "chemistry"}
+
+
+def register_diagram_language(language: str) -> None:
+    """Register a fence language that renders through a diagram plugin."""
+    _DIAGRAM_LANGUAGES.add(language.lower())
+
+
+def registered_diagram_languages() -> set[str]:
+    return set(_DIAGRAM_LANGUAGES)
+
+
+# ---------------------------------------------------------------------------
+# Block-level patterns
+# ---------------------------------------------------------------------------
+
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*(\S*)\s*$")
+_LIST_ITEM_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
+_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_BOLD_RE = re.compile(r"(\*\*|__)(.+?)\1", re.DOTALL)
+_ITALIC_RE = re.compile(r"(?<![\*_])(\*|_)(?!\s)(.+?)(?<!\s)\1(?![\*_])", re.DOTALL)
+_CODE_SPAN_RE = re.compile(r"`([^`]+)`")
+_SLIDE_FRONTMATTER_KEYS = ("layout", "transition", "dur", "notes", "skip")
+
+
+def _split_slides(lines: list[str]) -> list[tuple[int, list[str]]]:
+    """Split on ``---`` own-line separators outside fenced code (FR-PARSE-01).
+
+    Returns ``[(1-based-line, chunk-lines)]``; ``---`` inside a code fence does
+    not split. A deck with no separators yields one chunk.
+    """
+    chunks: list[tuple[int, list[str]]] = []
+    current: list[str] = []
+    start = 1
+    fence_char: str | None = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        fence_match = _FENCE_RE.match(line)
+        if fence_char is None:
+            if stripped == "---":
+                chunks.append((start, current))
+                current = []
+                start = index + 2
+                continue
+            if fence_match is not None:
+                fence_char = fence_match.group(2)[0]
+        elif fence_match is not None and fence_match.group(2)[0] == fence_char:
+            fence_char = None
+        current.append(line)
+    chunks.append((start, current))
+    return chunks
+
+
+_FM_LINE_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*:(\s|$)")
+
+
+def _looks_like_frontmatter(chunk: list[str]) -> bool:
+    """Heuristic: chunk is per-slide frontmatter, not slide body (FR-PARSE-03).
+
+    A chunk qualifies only if every meaningful line is a comment or a
+    ``key:`` line AND at least one line sets a *known* slide key. The
+    known-key guard matters because an ATX heading is indistinguishable
+    from a YAML comment to the line test: without it, a heading-only
+    slide (``# Divider``) or a ``key: value`` prose slide is merged into
+    the following chunk and silently dropped (FR-PARSE-01, FR-PARSE-07).
+    """
+    meaningful = [line for line in chunk if line.strip()]
+    if not meaningful:
+        return False
+    keys = {_FM_LINE_RE.match(line).group(1) for line in meaningful if _FM_LINE_RE.match(line)}
+    if not keys & set(_SLIDE_FRONTMATTER_KEYS):
+        return False
+    return all(
+        (not line.strip()) or line.strip().startswith("#") or _FM_LINE_RE.match(line)
+        for line in chunk
+    )
+
+
+def _rejoin_slide_frontmatter(
+    chunks: list[tuple[int, list[str]]],
+) -> list[tuple[int, list[str]]]:
+    """Reassemble per-slide frontmatter that splitting tore apart (FR-PARSE-03).
+
+    A per-slide frontmatter block ``---\\nkey: value\\n---`` is split into its
+    own chunk by the separator rule. When a chunk looks like frontmatter, it is
+    merged with the following chunk and re-delimited so the slide parser sees
+    ``---`` ... ``---`` at chunk start.
+    """
+    out: list[tuple[int, list[str]]] = []
+    index = 0
+    while index < len(chunks):
+        start_line, chunk = chunks[index]
+        if (
+            _looks_like_frontmatter(chunk)
+            and index + 1 < len(chunks)
+            and out  # there must be a preceding chunk (the opening ---)
+        ):
+            fm_lines = ["---", *chunk, "---"]
+            next_chunk = chunks[index + 1][1]
+            out.append((start_line, [*fm_lines, *next_chunk]))
+            index += 2
+            continue
+        out.append((start_line, chunk))
+        index += 1
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Inline parsing (FR-PARSE-07)
+# ---------------------------------------------------------------------------
+
+
+def _styled_scan(text: str, bold: bool, italic: bool, out: list[tuple[str, bool, bool]]) -> None:
+    """Recursively resolve bold/italic markers into (text, bold, italic) runs."""
+    candidates: list[tuple[int, int, str, bool, bool]] = []
+    if not bold:
+        for match in _BOLD_RE.finditer(text):
+            candidates.append((match.start(), match.end(), match.group(2), True, italic))
+    if not italic:
+        for match in _ITALIC_RE.finditer(text):
+            candidates.append((match.start(), match.end(), match.group(2), bold, True))
+    candidates.sort(key=lambda c: (c[0], c[1] - c[0]))
+    mark = 0
+    for start, end, inner, new_bold, new_italic in candidates:
+        if start < mark:
+            continue
+        if start > mark:
+            out.append((text[mark:start], bold, italic))
+        _styled_scan(inner, new_bold, new_italic, out)
+        mark = end
+    if mark < len(text):
+        out.append((text[mark:], bold, italic))
+
+
+def _emit_spans(items: list[object], chunk: str) -> None:
+    """Emit styled spans from an inline chunk.
+
+    Code spans are kept as text with ``code=True``. Links render as
+    ``text (url)`` (FR-PARSE-07).
+    """
+    if not chunk:
+        return
+    segments: list[tuple[str, bool]] = []  # (text, is_code)
+    pos = 0
+    for code_match in _CODE_SPAN_RE.finditer(chunk):
+        if code_match.start() > pos:
+            segments.append((chunk[pos : code_match.start()], False))
+        segments.append((code_match.group(1), True))
+        pos = code_match.end()
+    if pos < len(chunk):
+        segments.append((chunk[pos:], False))
+
+    for segment, is_code in segments:
+        if is_code:
+            items.append(Span(text=segment, code=True))
+            continue
+        segment = _LINK_RE.sub(lambda m: f"{m.group(1)} ({m.group(2)})", segment)
+        runs: list[tuple[str, bool, bool]] = []
+        _styled_scan(segment, False, False, runs)
+        for run_text, bold, italic in runs:
+            if run_text:
+                items.append(Span(text=run_text, bold=bold, italic=italic))
+
+
+def _parse_inline(text: str) -> list[object]:
+    """Parse inline markdown into Span objects and image tuples.
+
+    Images (``![alt](path)``) become ``("image", alt, path)`` tuples so the
+    caller can split them into IMAGE elements (FR-PARSE-07).
+    """
+    items: list[object] = []
+    position = 0
+    for image_match in _IMAGE_RE.finditer(text):
+        _emit_spans(items, text[position : image_match.start()])
+        items.append(("image", image_match.group(1), image_match.group(2)))
+        position = image_match.end()
+    _emit_spans(items, text[position:])
+    return items
+
+
+def _merge_spans(items: list[object]) -> list[object]:
+    """Merge adjacent same-style spans into single spans."""
+    merged: list[object] = []
+    for item in items:
+        if isinstance(item, Span) and merged and isinstance(merged[-1], Span):
+            prev: Span = merged[-1]  # type: ignore[assignment]
+            if (prev.bold, prev.italic, prev.code) == (item.bold, item.italic, item.code):
+                merged[-1] = Span(
+                    text=prev.text + item.text,
+                    bold=item.bold,
+                    italic=item.italic,
+                    code=item.code,
+                )
+                continue
+        merged.append(item)
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# Block parsing for one slide chunk
+# ---------------------------------------------------------------------------
+
+
+def _parse_slide_block(
+    lines: list[str],
+    start_line: int,
+    file: str,
+    deck_dir: Path | None,
+    diagnostics: list[Diagnostic],
+) -> Slide:
+    slide = Slide(file=file, line=start_line)
+    pending: PendingDirectives | None = None
+    paragraph: list[str] = []
+    paragraph_line = 0
+    list_items: list[str] = []
+    list_line = 0
+    had_error = False
+
+    def flush_paragraph() -> None:
+        nonlocal paragraph, paragraph_line, pending
+        text = " ".join(paragraph).strip()
+        paragraph = []
+        paragraph_line = 0
+        if text:
+            elements = _inline_to_elements(
+                text,
+                file=file,
+                line=paragraph_line,
+                deck_dir=deck_dir,
+                pending=pending,
+                diagnostics=diagnostics,
+            )
+            slide.elements.extend(elements)
+            pending = None  # directive applies to the next block only
+
+    def flush_list() -> None:
+        nonlocal list_items, list_line, pending
+        if list_items:
+            element = Element(
+                kind=ElementKind.TEXT,
+                text="\n".join(list_items),
+                file=file,
+                line=list_line,
+            )
+            if pending is not None:
+                apply_element_directives(element, pending, diagnostics)
+            slide.elements.append(element)
+            list_items = []
+            list_line = 0
+            pending = None
+
+    def flush_all() -> None:
+        flush_paragraph()
+        flush_list()
+
+    def consume_pending(element: Element) -> None:
+        nonlocal pending
+        if pending is not None:
+            apply_element_directives(element, pending, diagnostics)
+            pending = None
+
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        line_no = start_line + index
+        stripped = raw.strip()
+
+        # Per-slide frontmatter at chunk start (FR-PARSE-03).
+        if index == 0 and stripped == "---":
+            close = -1
+            for probe in range(1, len(lines)):
+                if lines[probe].strip() == "---":
+                    close = probe
+                    break
+            if close >= 0:
+                error = _apply_slide_frontmatter(
+                    lines[1:close], start_line, file, slide, diagnostics
+                )
+                had_error = had_error or error
+                index = close + 1
+            else:
+                diagnostics.append(
+                    Diagnostic(
+                        "error",
+                        file,
+                        start_line,
+                        1,
+                        "unterminated slide frontmatter (missing closing ---)",
+                        source_line=stripped,
+                    )
+                )
+                had_error = True
+            continue
+
+        # Directives (FR-PARSE-04).
+        if _HTML_COMMENT_START(raw):
+            directive = parse_directive(raw, file, line_no)
+            if directive is None:
+                # Unterminated or malformed tpres comment: error, skip to end.
+                if re.search(r"<!--\s*tpres", raw):
+                    diagnostics.append(
+                        Diagnostic(
+                            "error",
+                            file,
+                            line_no,
+                            1,
+                            "unterminated tpres directive (missing -->)",
+                            source_line=stripped,
+                        )
+                    )
+                    had_error = True
+                while index + 1 < len(lines) and "-->" not in lines[index]:
+                    index += 1
+                index += 1
+                continue
+            flush_all()
+            apply_slide_directive(slide, directive, diagnostics)
+            element_keys, _, _ = split_directive_keys(directive)
+            pending = (
+                PendingDirectives(values=element_keys, file=file, line=line_no)
+                if element_keys
+                else None
+            )
+            index += 1
+            continue
+
+        # Blank line: paragraph/list boundary.
+        if not stripped:
+            flush_all()
+            index += 1
+            continue
+
+        # Fenced code (FR-PARSE-07/08).
+        fence_match = _FENCE_RE.match(raw)
+        if fence_match is not None:
+            flush_all()
+            marker = fence_match.group(2)
+            lang = fence_match.group(3).lower() or None
+            code_lines: list[str] = []
+            index += 1
+            closed = False
+            while index < len(lines):
+                inner = lines[index].strip()
+                if inner.startswith(marker[0] * 3) and not inner.strip(marker[0]).strip():
+                    closed = True
+                    index += 1
+                    break
+                code_lines.append(lines[index])
+                index += 1
+            if not closed:
+                diagnostics.append(
+                    Diagnostic(
+                        "warning",
+                        file,
+                        line_no,
+                        1,
+                        "unterminated code fence (treated as closed at EOF)",
+                        source_line=stripped,
+                    )
+                )
+            kind = ElementKind.DIAGRAM if lang in _DIAGRAM_LANGUAGES else ElementKind.CODE
+            element = Element(
+                kind=kind,
+                text="\n".join(code_lines),
+                lang=lang,
+                file=file,
+                line=line_no,
+            )
+            consume_pending(element)
+            slide.elements.append(element)
+            continue
+
+        # ATX heading (FR-PARSE-07).
+        heading_match = _HEADING_RE.match(raw)
+        if heading_match is not None:
+            flush_all()
+            level = len(heading_match.group(1))
+            text = heading_match.group(2)
+            if slide.heading is None:
+                slide.heading = text
+            element = Element(
+                kind=ElementKind.TEXT,
+                text=text,
+                level=level,
+                file=file,
+                line=line_no,
+            )
+            consume_pending(element)
+            slide.elements.append(element)
+            index += 1
+            continue
+
+        # List item (FR-PARSE-07).
+        list_match = _LIST_ITEM_RE.match(raw)
+        if list_match is not None:
+            flush_paragraph()
+            if not list_items:
+                list_line = line_no
+            list_items.append(raw.rstrip())
+            index += 1
+            continue
+
+        # Paragraph continuation.
+        if not paragraph:
+            paragraph_line = line_no
+        paragraph.append(stripped)
+        index += 1
+
+    flush_all()
+    if pending is not None and pending.values:
+        diagnostics.append(
+            Diagnostic(
+                "warning",
+                file,
+                pending.line,
+                1,
+                "directive at end of slide applies to no element",
+            )
+        )
+    if had_error and not slide.elements and slide.placeholder is None:
+        slide.placeholder = "parse error — see diagnostics"
+    return slide
+
+
+def _HTML_COMMENT_START(raw: str) -> bool:
+    return raw.lstrip().startswith("<!--")
+
+
+def _apply_slide_frontmatter(
+    lines: list[str],
+    start_line: int,
+    file: str,
+    slide: Slide,
+    diagnostics: list[Diagnostic],
+) -> bool:
+    """Apply per-slide frontmatter; returns True when an error was recorded."""
+    try:
+        mapping = parse_frontmatter(lines)
+    except FrontmatterError as exc:
+        offending = lines[exc.line - 1] if 0 < exc.line <= len(lines) else ""
+        diagnostics.append(
+            Diagnostic(
+                "error",
+                file,
+                start_line + exc.line,
+                exc.col,
+                exc.args[0],
+                source_line=offending,
+            )
+        )
+        slide.placeholder = exc.args[0]
+        return True
+    for offset, (key, value) in enumerate(mapping.items()):
+        if key not in _SLIDE_FRONTMATTER_KEYS:
+            diagnostics.append(
+                Diagnostic(
+                    "warning",
+                    file,
+                    start_line + offset + 2,
+                    1,
+                    f"unknown slide frontmatter key {key!r}",
+                )
+            )
+            continue
+        directive = Directive(keys={key: str(value)}, file=file, line=start_line + offset + 2)
+        apply_slide_directive(slide, directive, diagnostics)
+    return False
+
+
+def _inline_to_elements(
+    text: str,
+    file: str,
+    line: int,
+    deck_dir: Path | None,
+    pending: PendingDirectives | None,
+    diagnostics: list[Diagnostic],
+) -> list[Element]:
+    """Convert inline markup to elements; text runs merge, images split out."""
+    items = _merge_spans(_parse_inline(text))
+    elements: list[Element] = []
+    text_spans: list[Span] = []
+    pending_left = pending
+
+    def flush_text() -> None:
+        nonlocal text_spans, pending_left
+        if text_spans:
+            element = Element(
+                kind=ElementKind.TEXT,
+                text="".join(span.text for span in text_spans),
+                spans=list(text_spans),
+                file=file,
+                line=line,
+            )
+            if pending_left is not None:
+                apply_element_directives(element, pending_left, diagnostics)
+                pending_left = None
+            elements.append(element)
+            text_spans = []
+
+    for item in items:
+        if isinstance(item, tuple):
+            _, alt, path = item  # type: ignore[misc]
+            flush_text()
+            resolved: Path | None = None
+            candidate = Path(path)
+            if deck_dir is not None and not candidate.is_absolute():
+                resolved = deck_dir / candidate
+            elements.append(
+                Element(
+                    kind=ElementKind.IMAGE,
+                    image_path=resolved,
+                    image_raw=path,
+                    image_alt=alt,
+                    file=file,
+                    line=line,
+                )
+            )
+        else:
+            text_spans.append(item)  # type: ignore[arg-type]
+    flush_text()
+    if not elements:
+        elements.append(Element(kind=ElementKind.TEXT, text=text, file=file, line=line))
+    return elements
+
+
+# ---------------------------------------------------------------------------
+# Deck-level parsing
+# ---------------------------------------------------------------------------
+
+
+def _placeholder_deck(message: str, file: str, diagnostics: list[Diagnostic]) -> Deck:
+    """A one-slide deck whose slide is a placeholder for a failed region."""
+    return Deck(
+        slides=[Slide(file=file, line=1, placeholder=message)],
+        diagnostics=diagnostics,
+        source=file,
+    )
+
+
+def _build_deck(text: str, file: str, deck_dir: Path | None) -> Deck:
+    diagnostics: list[Diagnostic] = []
+    lines = text.splitlines()
+    try:
+        front, remainder = extract_frontmatter(lines)
+    except FrontmatterError as exc:
+        diagnostics.append(
+            Diagnostic(
+                "error",
+                file,
+                exc.line,
+                exc.col,
+                exc.args[0],
+                source_line=lines[exc.line - 1] if 0 < exc.line <= len(lines) else "",
+            )
+        )
+        return _placeholder_deck(exc.args[0], file, diagnostics)
+
+    offset = len(lines) - len(remainder)  # frontmatter consumed this many lines
+    deck = Deck(source=file)
+    if front is not None:
+        for key, value in front.items():
+            if key == "title":
+                deck.title = str(value)
+            elif key == "style":
+                deck.style = str(value)
+            elif key == "size":
+                size = _parse_size(str(value), file, diagnostics)
+                if size is not None:
+                    deck.size = size
+            else:
+                diagnostics.append(
+                    Diagnostic(
+                        "warning",
+                        file,
+                        1,
+                        1,
+                        f"unknown deck frontmatter key {key!r}",
+                    )
+                )
+
+    for start_line, chunk in _rejoin_slide_frontmatter(_split_slides(remainder)):
+        try:
+            slide = _parse_slide_block(chunk, start_line + offset, file, deck_dir, diagnostics)
+            if slide.layout == "title":
+                _promote_first_heading(slide)
+            deck.slides.append(slide)
+        except Exception as exc:  # defensive: never a bare traceback (FR-PARSE-10)
+            diagnostics.append(
+                Diagnostic(
+                    "error",
+                    file,
+                    start_line + offset,
+                    1,
+                    f"slide parse failed: {exc}",
+                    source_line=chunk[0] if chunk else "",
+                )
+            )
+            deck.slides.append(
+                Slide(file=file, line=start_line + offset, placeholder=f"parse error: {exc}")
+            )
+
+    if not deck.slides:
+        deck.slides.append(Slide(file=file, line=1))
+    if not deck.title:
+        for slide in deck.slides:
+            if slide.title:
+                deck.title = slide.title
+                break
+    deck.diagnostics = diagnostics
+    return deck
+
+
+def _parse_size(value: str, file: str, diagnostics: list[Diagnostic]) -> tuple[int, int] | None:
+    match = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", value)
+    if match is None:
+        diagnostics.append(
+            Diagnostic(
+                "warning",
+                file,
+                1,
+                1,
+                f"invalid size {value!r} (expected WxH, e.g. 80x24)",
+            )
+        )
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def _promote_first_heading(slide: Slide) -> None:
+    """Title layout: the first heading becomes a FIGLET element (FR-RENDER-08)."""
+    for element in slide.elements:
+        if element.level > 0:
+            element.kind = ElementKind.FIGLET
+            break
+
+
+def parse_text(text: str, file: str = "<string>", deck_dir: Path | None = None) -> Deck:
+    """Parse deck markdown from a string (FR-PARSE-01..11)."""
+    return _build_deck(text, file, deck_dir)
+
+
+def parse_deck(path: str | Path) -> Deck:
+    """Parse a deck file. Unreadable files degrade to a placeholder deck."""
+    file = str(path)
+    try:
+        text = Path(file).read_text(encoding="utf-8")
+    except OSError as exc:
+        return _placeholder_deck(
+            f"cannot read deck: {exc}",
+            file,
+            [Diagnostic("error", file, 1, 1, str(exc))],
+        )
+    return _build_deck(text, file, Path(file).resolve().parent)
