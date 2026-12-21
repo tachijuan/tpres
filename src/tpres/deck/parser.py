@@ -2,7 +2,7 @@
 
 Hand-rolled block parser: the core dependency budget (NFR-01) leaves no room
 for a markdown library, and the tpres grammar is a small subset — ATX
-headings, paragraphs, lists, fenced code, inline images/links/styles
+headings, paragraphs, lists, fenced and indented code, inline images/links/styles
 (FR-PARSE-07). All tpres syntax lives in frontmatter or HTML comments, so
 deck files remain valid plain markdown (FR-PARSE-11).
 
@@ -483,6 +483,39 @@ def _parse_slide_block(
                 list_line = line_no
             list_items.append(raw.rstrip())
             index += 1
+            continue
+
+        # Indented code block (FR-PARSE-07): four-or-more leading spaces while
+        # neither a paragraph nor a list is open (CommonMark: an indented line
+        # cannot interrupt a paragraph, and inside a list it is list content).
+        if raw.startswith("    ") and not paragraph and not list_items:
+            code_lines: list[str] = []
+            while index < len(lines):
+                cur = lines[index]
+                if cur.startswith("    "):
+                    code_lines.append(cur[4:])
+                    index += 1
+                elif not cur.strip():
+                    # A blank line belongs to the block only when more indented
+                    # lines follow; otherwise the block ends here.
+                    probe = index
+                    while probe < len(lines) and not lines[probe].strip():
+                        probe += 1
+                    if probe < len(lines) and lines[probe].startswith("    "):
+                        code_lines.extend("" for _ in range(probe - index))
+                        index = probe
+                    else:
+                        break
+                else:
+                    break
+            element = Element(
+                kind=ElementKind.CODE,
+                text="\n".join(code_lines),
+                file=file,
+                line=line_no,
+            )
+            consume_pending(element)
+            slide.elements.append(element)
             continue
 
         # Paragraph continuation.

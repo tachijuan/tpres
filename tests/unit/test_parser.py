@@ -246,3 +246,40 @@ class TestDurRouting:
         assert element.anim.name == "fade-in"
         assert element.anim.delay_ms == 100
         assert element.anim.dur_ms == 200
+
+
+class TestIndentedCodeBlocks:
+    """FR-PARSE-07: 4-space indented blocks are code, not wrapped paragraphs."""
+
+    def test_indented_block_becomes_code(self) -> None:
+        deck = parse_text("para\n\n    brew install d2\n    npm i -g x\n\nafter\n", file="t.md")
+        elements = deck.slides[0].elements
+        code = next(el for el in elements if el.kind is ElementKind.CODE)
+        assert code.text == "brew install d2\nnpm i -g x"
+
+    def test_dedent_is_four_spaces_only(self) -> None:
+        deck = parse_text("    one\n      two\n", file="t.md")
+        code = next(el for el in deck.slides[0].elements if el.kind is ElementKind.CODE)
+        assert code.text == "one\n  two"
+
+    def test_blank_inside_block_preserved_when_followed(self) -> None:
+        deck = parse_text("    one\n\n    two\n", file="t.md")
+        code = next(el for el in deck.slides[0].elements if el.kind is ElementKind.CODE)
+        assert code.text == "one\n\ntwo"
+
+    def test_trailing_blank_does_not_extend_block(self) -> None:
+        deck = parse_text("    one\n\npara\n", file="t.md")
+        elements = deck.slides[0].elements
+        code = next(el for el in elements if el.kind is ElementKind.CODE)
+        assert code.text == "one"
+        assert any(el.kind is ElementKind.TEXT for el in elements)
+
+    def test_indented_line_mid_paragraph_stays_paragraph(self) -> None:
+        deck = parse_text("para\n    cont\n", file="t.md")
+        texts = [el.text for el in deck.slides[0].elements if el.kind is ElementKind.TEXT]
+        assert texts == ["para cont"]
+
+    def test_indented_lines_in_list_stay_list(self) -> None:
+        deck = parse_text("- item\n    more\n", file="t.md")
+        kinds = [el.kind for el in deck.slides[0].elements]
+        assert ElementKind.CODE not in kinds
