@@ -56,6 +56,7 @@ _SCHEMA: dict[str, dict[str, str]] = {
         "default": "transition",
         "duration_ms": "int>0",
         "morph_duration_ms": "int>0",
+        "auto_morph": "bool",
     },
     "diagram": {"width_cells": "int>0", "height_cells": "int>0"},
     "ink": {"pen": "color", "laser": "color", "arrow": "color"},
@@ -309,6 +310,7 @@ def _parsers_for(section: str) -> dict[str, _Parser]:
             "default": _transition_parser,
             "duration_ms": _int_parser(1),
             "morph_duration_ms": _int_parser(1),
+            "auto_morph": _bool_parser,
         }
     if section == "diagram":
         return {"width_cells": _int_parser(1), "height_cells": _int_parser(1)}
@@ -412,6 +414,7 @@ def style_to_toml(style: Style, name: str | None = None) -> str:
         f'default = "{style.transition.default}"',
         f"duration_ms = {style.transition.duration_ms}",
         f"morph_duration_ms = {style.transition.morph_duration_ms}",
+        f"auto_morph = {str(style.transition.auto_morph).lower()}",
         "",
         "[diagram]",
         f"width_cells = {style.diagram.width_cells}",

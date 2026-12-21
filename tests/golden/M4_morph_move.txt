@@ -1,0 +1,53 @@
+t=0.25
+  flowing paragraph text                                    
+                                                            
+     Moving heading                                         
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 
+[2J===FRAME===
+t=0.5
+                                                            
+                              New heading                   
+                                                            
+                                                            
+            Moved headingg                                  
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 
+[2J===FRAME===
+t=0.75
+                                                            
+                              New heading                   
+                                                            
+                                                            
+                                                            
+                                                            
+                  Moved heading                             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 

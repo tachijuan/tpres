@@ -25,6 +25,7 @@ status_bar = true
 default = "cut"
 duration_ms = 500
 morph_duration_ms = 500
+auto_morph = false
 
 [diagram]
 width_cells = 40

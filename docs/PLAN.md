@@ -81,17 +81,17 @@ M5/M6/M7 are parallelizable where noted.
 - [x] Tests: golden frame sequences for each transition; perf assertion
 - Acceptance: golden transitions match; stress test passes
 
-## M4 — Magic Move — Status: implementing  (size: L)
+## M4 — Magic Move — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M4.md)
 
-- [ ] Element identity resolution: explicit id > content-hash fallback, greedy 1:1,
+- [x] Element identity resolution: explicit id > content-hash fallback, greedy 1:1,
       lint warning on ambiguity (FR-ANIM-04)
-- [ ] Morph tweening: rect interpolation cubic ease-in-out; text cross-fade; image box
+- [x] Morph tweening: rect interpolation cubic ease-in-out; text cross-fade; image box
       tween; RGB lerp (FR-ANIM-04)
-- [ ] `transition=morph` wiring; style-gated auto-morph default off (FR-ANIM-05)
-- [ ] Tests: matcher unit tests (explicit > hash > fade); golden morph frames
+- [x] `transition=morph` wiring; style-gated auto-morph default off (FR-ANIM-05)
+- [x] Tests: matcher unit tests (explicit > hash > fade); golden morph frames
 - Acceptance: two-slide shared-id deck animates position; goldens match
 
-## M5 — Images + graphics protocols — Status: pending  (size: L)
+## M5 — Images + graphics protocols — Status: implementing  (size: L)
 
 - [ ] Pillow decode/scale pipeline; `RasterImage` (FR-RENDER-05)
 - [ ] Encoders: iterm2, kitty, sixel + half-block truecolor rasterizer

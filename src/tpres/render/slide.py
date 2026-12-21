@@ -14,7 +14,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from tpres.canvas.canvas import Canvas
+from tpres.anim.morph import ElementPlacement
+from tpres.canvas.canvas import Canvas, Rect
 from tpres.canvas.cell import RGB, Attrs, TextStyle, blend
 from tpres.deck.model import Deck, Element, ElementKind, Slide
 from tpres.render.layout import content_area, percent_rect, split_placed
@@ -219,6 +220,42 @@ class SlideRenderer:
         if self._effective.status_bar:
             self._render_status_bar(canvas, deck, slide, index, style_name)
         return canvas
+
+    def element_rects(self, deck: Deck, slide: Slide) -> list[Rect]:
+        """Per-element cell rects under the static layout (M4 Magic Move).
+
+        The same math as :meth:`_render_elements`: absolute rects go through
+        :func:`~tpres.render.layout.percent_rect`; flow elements stack from
+        the area top with the same clipping rule — a clipped element gets a
+        zero-size rect (morph then treats it as "nothing to tween"). Flow
+        widths are the longest rendered line, so tween regions stay tight
+        around visible cells.
+        """
+        area = content_area(self.width, self.height, margin=self._effective.margin)
+        rects: list[Rect] = [Rect(0, 0, 0, 0) for _ in slide.elements]
+        cursor_y = area.y
+        for index, element in enumerate(slide.elements):
+            if element.rect is not None:
+                rects[index] = percent_rect(element.rect, area)  # type: ignore[arg-type]
+                continue
+            lines = self._element_lines(element, area.w)
+            height = len(lines)
+            if cursor_y + height > area.y + area.h:
+                continue  # clipped: overflow content is dropped (static layout)
+            width = max(
+                (sum(len(text) for text, _ in runs) for runs in lines),
+                default=1,
+            )
+            rects[index] = Rect(area.x, cursor_y, max(width, 1), height)
+            cursor_y += height + self._effective.gap
+        return rects
+
+    def placements(self, deck: Deck, slide: Slide) -> list[ElementPlacement]:
+        """Element kind + cell rect per element, for :mod:`tpres.anim.morph`."""
+        return [
+            ElementPlacement(kind=element.kind, rect=rect)
+            for element, rect in zip(slide.elements, self.element_rects(deck, slide), strict=True)
+        ]
 
     # -- internals ---------------------------------------------------------
 

@@ -1,0 +1,50 @@
+  flowing paragraph text                                    
+                                                            
+     Moving heading                                         
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 
+[2J===FRAME===
+                                                            
+                              New heading                   
+                                                            
+                                                            
+            Moved headingg                                  
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 
+[2J===FRAME===
+                                                            
+                              New heading                   
+                                                            
+                                                            
+                                                            
+                                                            
+                  Moved heading                             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/2  Golden Morph                                  default 

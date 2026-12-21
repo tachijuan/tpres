@@ -80,12 +80,16 @@ class TransitionStyle:
 
     Per-slide ``transition=`` directives override :attr:`default`; the M1 model
     default is ``cut`` (FR-ANIM-02). ``morph_duration_ms`` is the Magic Move
-    tween duration, style-overridable (FR-ANIM-04, M4 consumes it).
+    tween duration, style-overridable (FR-ANIM-04, consumed by M4).
+    ``auto_morph`` gates implicit Magic Move: elements whose ids match across
+    consecutive slides morph without an explicit ``transition=morph`` only
+    when the style enables it — default **off** (FR-ANIM-05).
     """
 
     default: str = "cut"
     duration_ms: int = 500
     morph_duration_ms: int = 500
+    auto_morph: bool = False
 
 
 @dataclass(frozen=True)

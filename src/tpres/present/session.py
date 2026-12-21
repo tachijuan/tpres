@@ -34,6 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from tpres.anim.morph import ElementPlacement, MorphMatch, match_slides, morph_frame
 from tpres.anim.timeline import DEFAULT_FPS
 from tpres.anim.transitions import is_animated, transition_frame
 from tpres.canvas.canvas import Canvas
@@ -62,6 +63,24 @@ class _TransitionState:
     name: str
     dur_ms: int
     source: Canvas  # fully-rendered canvas of the slide being left
+    start_ms: float
+
+
+@dataclass
+class _MorphState:
+    """An in-flight Magic Move transition (FR-ANIM-04).
+
+    Element identity was resolved once at slide entry (:func:`match_slides`);
+    placements are captured then too, so every sampled frame is a pure
+    function of elapsed time (NFR-05 determinism).
+    """
+
+    dur_ms: int
+    source: Canvas  # fully-rendered canvas of the slide being left
+    target: Canvas  # fully-rendered canvas of the destination slide
+    placements_a: list[ElementPlacement]
+    placements_b: list[ElementPlacement]
+    match: MorphMatch
     start_ms: float
 
 
@@ -113,8 +132,9 @@ class Session:
     _message: str = ""
     _decoder: KeyDecoder = field(default_factory=KeyDecoder)
     _renderer: SlideRenderer = field(init=False)
-    # Animation state (FR-ANIM-01..03).
+    # Animation state (FR-ANIM-01..04).
     _transition: _TransitionState | None = field(default=None, init=False, repr=False)
+    _morph: _MorphState | None = field(default=None, init=False, repr=False)
     _frag_order: list[int] = field(default_factory=list, init=False, repr=False)
     _frag_shown: int = field(default=0, init=False, repr=False)
     _frag_revealed_at: list[float] = field(default_factory=list, init=False, repr=False)
@@ -143,10 +163,19 @@ class Session:
         overrides it); a per-slide ``transition=`` directive (explicit) wins,
         and a per-slide ``dur=`` overrides the duration either way. M3's
         transition engine consumes this.
+
+        ``morph`` transitions fall back to the style's ``morph_duration_ms``
+        (FR-ANIM-04: default 500 ms, style-overridable) when no per-slide
+        ``dur=`` is set.
         """
         current = slide.transition
         name = current.name if current.explicit else self.style.transition.default
-        dur_ms = current.dur_ms if current.dur_ms is not None else self.style.transition.duration_ms
+        if current.dur_ms is not None:
+            dur_ms = current.dur_ms
+        elif name == "morph":
+            dur_ms = self.style.transition.morph_duration_ms
+        else:
+            dur_ms = self.style.transition.duration_ms
         return Transition(name=name, dur_ms=dur_ms)
 
     def current_canvas(self) -> Canvas:
@@ -158,6 +187,19 @@ class Session:
         """
         now = self._now_ms()
         self._sync_fragments(now)
+        if self._morph is not None:
+            elapsed = now - self._morph.start_ms
+            if elapsed < self._morph.dur_ms:
+                canvas = morph_frame(
+                    self._morph.source,
+                    self._morph.target,
+                    self._morph.placements_a,
+                    self._morph.placements_b,
+                    self._morph.match,
+                    elapsed / self._morph.dur_ms,
+                )
+                return self._overlay(canvas)
+            self._morph = None
         if self._transition is not None:
             elapsed = now - self._transition.start_ms
             if elapsed < self._transition.dur_ms:
@@ -199,12 +241,19 @@ class Session:
     def _now_ms(self) -> float:
         return self.clock()
 
-    def _enter_slide(self, index: int, source: Canvas | None) -> None:
-        """Start a slide's fragment schedule and transition (FR-ANIM-02/03).
+    def _enter_slide(
+        self, index: int, source: Canvas | None, prev_index: int | None = None
+    ) -> None:
+        """Start a slide's fragment schedule and transition (FR-ANIM-02..04).
 
-        *source* is the canvas of the slide being left; when present and the
-        destination's resolved transition is animated, an in-flight transition
-        is started from it.
+        *source* is the canvas of the slide being left; *prev_index* is its
+        deck index. When both are present and the destination's resolved
+        transition is animated, an in-flight transition is started from it.
+
+        Magic Move (FR-ANIM-04/05): an explicit ``transition=morph`` always
+        engages element-aware morphing; otherwise auto-morph applies when the
+        style enables it (``[transition] auto_morph``, default off) and element
+        ids match across the pair without an explicit transition.
         """
         now = self._now_ms()
         self._slide_entered_ms = now
@@ -215,6 +264,32 @@ class Session:
             self._scheduled_reveal_ms(order) for order in range(len(self._frag_order))
         ]
         transition = self.transition_for(slide)
+        self._transition = None
+        self._morph = None
+        if source is not None and prev_index is not None:
+            prev = self.deck.slides[prev_index]
+            match = match_slides(prev, slide)
+            morph_wanted = transition.name == "morph" or (
+                not slide.transition.explicit
+                and self.style.transition.auto_morph
+                and any(pair.method == "id" for pair in match.pairs)
+            )
+            if morph_wanted and transition.dur_ms is not None and transition.dur_ms > 0:
+                dur_ms = self.style.transition.morph_duration_ms
+                if slide.transition.dur_ms is not None:
+                    dur_ms = slide.transition.dur_ms
+                self._morph = _MorphState(
+                    dur_ms=dur_ms,
+                    source=source,
+                    target=self._renderer.render(
+                        self.deck, slide, index, style_name=self.style_name
+                    ),
+                    placements_a=self._renderer.placements(self.deck, prev),
+                    placements_b=self._renderer.placements(self.deck, slide),
+                    match=match,
+                    start_ms=now,
+                )
+                return
         if (
             source is not None
             and is_animated(transition.name)
@@ -224,8 +299,6 @@ class Session:
             self._transition = _TransitionState(
                 name=transition.name, dur_ms=transition.dur_ms, source=source, start_ms=now
             )
-        else:
-            self._transition = None
 
     def _scheduled_reveal_ms(self, order: int) -> float:
         """Wall-clock ms at which fragment *order* reveals on slide entry.
@@ -276,6 +349,10 @@ class Session:
         candidates: list[float] = []
         if self._transition is not None:
             end = self._transition.start_ms + self._transition.dur_ms
+            if end > now:
+                candidates.append(end)
+        if self._morph is not None:
+            end = self._morph.start_ms + self._morph.dur_ms
             if end > now:
                 candidates.append(end)
         if self._frag_shown < len(self._frag_order):
@@ -357,9 +434,10 @@ class Session:
             self.index,
             style_name=self.style_name,
         )
+        prev_index = self.index
         self.index = target
         self._pending_exit = False
-        self._enter_slide(target, source)
+        self._enter_slide(target, source, prev_index=prev_index)
 
     def _do_action(self, action: str) -> bool:
         if action == "next":
