@@ -49,7 +49,9 @@ implementer initiative.
 - **FR-PARSE-05**: Element keys: `id`, `x`, `y`, `w`, `h` (percent of slide), `anim`,
   `dur`, `delay`, `opacity`, `fit`. Slide keys: `layout`
   (`title|content|blank|custom`), `transition`, `dur`, `notes`, `skip`.
-  Deck keys: `include`.
+  Deck keys: `include`. Duration routing (clarified 2026-12-21, M3): `dur=` on a
+  slide-start directive sets that slide's transition duration; `dur=` before a block
+  element sets only that element's animation duration.
 - **FR-PARSE-06**: `include` accepts paths and globs (sorted order). Included files are
   parsed as decks and spliced in place. Recursive includes resolve with cycle detection.
 - **FR-PARSE-07**: Markdown content renders with standard semantics: ATX headings →

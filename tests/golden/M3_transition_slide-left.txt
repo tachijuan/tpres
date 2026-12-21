@@ -1,0 +1,53 @@
+t=0.25
+                                                            
+                                                            
+                                                            
+                 alpha-right                     beta-left  
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+im                                   default  1/1  Golden An
+[2J===FRAME===
+t=0.5
+                                                            
+                                                            
+                                                            
+  alpha-right                     beta-left                 
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                      default  1/1  Golden Anim             
+[2J===FRAME===
+t=0.75
+                                                            
+                                                            
+                                                            
+                   beta-left                   beta-right   
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+       default  1/1  Golden Anim                            

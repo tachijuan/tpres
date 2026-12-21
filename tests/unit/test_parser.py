@@ -206,3 +206,43 @@ class TestTitleLayout:
         first = slide.elements[0]
         assert first.kind is ElementKind.FIGLET
         assert first.text == "Big"
+
+
+class TestDurRouting:
+    """FR-PARSE-04/05: `dur` is both an element and a slide key (M3 wiring).
+
+    A slide-start directive configures the slide (its `dur` sets the
+    transition duration and must not leak an entrance anim onto the first
+    element); a mid-slide directive configures the next block element (its
+    `dur` must not stomp the slide's transition duration).
+    """
+
+    def test_slide_start_dur_sets_transition_not_element_anim(self) -> None:
+        deck = parse_text(
+            "A\n\n---\n\n<!-- tpres transition=fade dur=300 -->\n\n# B\n", file="dur.md"
+        )
+        slide = deck.slides[1]
+        assert slide.transition.name == "fade"
+        assert slide.transition.dur_ms == 300
+        assert slide.elements[0].anim is None  # no leaked entrance anim
+
+    def test_mid_slide_dur_belongs_to_the_element(self) -> None:
+        deck = parse_text(
+            "<!-- tpres transition=fade dur=300 -->\n\nA\n\n"
+            "<!-- tpres anim=fade-in dur=150 -->\n\nB\n",
+            file="dur.md",
+        )
+        slide = deck.slides[0]
+        assert slide.transition.dur_ms == 300  # not stomped by the mid-slide dur
+        animated = [el for el in slide.elements if el.anim is not None]
+        assert len(animated) == 1
+        assert animated[0].text.startswith("B")
+        assert animated[0].anim.dur_ms == 150
+
+    def test_slide_start_anim_directive_keeps_its_durations(self) -> None:
+        deck = parse_text("<!-- tpres anim=fade-in delay=100 dur=200 -->\n\nA\n", file="dur.md")
+        element = deck.slides[0].elements[0]
+        assert element.anim is not None
+        assert element.anim.name == "fade-in"
+        assert element.anim.delay_ms == 100
+        assert element.anim.dur_ms == 200

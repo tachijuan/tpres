@@ -11,10 +11,11 @@ degradation).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from tpres.canvas.canvas import Canvas
-from tpres.canvas.cell import RGB, Attrs, TextStyle
+from tpres.canvas.cell import RGB, Attrs, TextStyle, blend
 from tpres.deck.model import Deck, Element, ElementKind, Slide
 from tpres.render.layout import content_area, percent_rect, split_placed
 from tpres.render.text import HighlightHook, highlight_lines, render_figlet, wrap_spans, wrap_text
@@ -30,6 +31,64 @@ PLACEHOLDER_FG: RGB = (0x9E, 0x9E, 0x9E)
 ERROR_FG: RGB = (0xE1, 0x5C, 0x5C)
 STATUS_FG: RGB = (0x1C, 0x1C, 0x1C)
 STATUS_BG: RGB = (0xAF, 0xD7, 0xFF)
+
+# Columns a `slide-in` element travels from the left (FR-ANIM-03).
+SLIDE_IN_COLUMNS = 10
+
+
+def _entrance_effect(element: Element) -> str | None:
+    """Resolve an element's entrance effect name, or None when unanimated.
+
+    ``tte:<name>`` effects are driven by the M6 adapter (FR-ANIM-06); until
+    then they degrade to ``fade-in`` (NFR-07).
+    """
+    if element.anim is None:
+        return None
+    name = element.anim.name
+    if name.startswith("tte:"):
+        return "fade-in"
+    return name
+
+
+def _apply_entrance(
+    element: Element, x: int, lines: list, progress: float
+) -> tuple[int, list, float]:
+    """Apply an entrance effect at *progress*; returns (x, lines, opacity).
+
+    At ``progress >= 1.0`` or without ``anim:`` this is the identity, so the
+    static render path stays byte-identical to pre-M3 output (M1/M2 goldens).
+    """
+    effect = _entrance_effect(element)
+    if effect is None or progress >= 1.0:
+        return x, lines, element.opacity
+    if effect == "slide-in":
+        # The element travels in from the left over its dur (FR-ANIM-03).
+        return x + round((1.0 - progress) * SLIDE_IN_COLUMNS), lines, element.opacity
+    opacity = element.opacity * max(progress, 0.0)
+    if effect == "typewriter":
+        lines = _reveal_prefix(lines, progress)
+    return x, lines, opacity
+
+
+def _reveal_prefix(lines: list, progress: float) -> list:
+    """Typewriter effect: reveal only the first ``progress`` fraction of chars."""
+    total = sum(len(text) for runs in lines for text, _ in runs)
+    if total <= 0:
+        return lines
+    remaining = int(total * min(max(progress, 0.0), 1.0))
+    out: list = []
+    for runs in lines:
+        revealed: list = []
+        for text, style in runs:
+            if remaining <= 0:
+                break
+            take = min(len(text), remaining)
+            revealed.append((text[:take], style))
+            remaining -= take
+        out.append(revealed)
+        if remaining <= 0:
+            break
+    return out
 
 
 @dataclass
@@ -100,6 +159,63 @@ class SlideRenderer:
             self._render_placeholder(canvas, slide, area)
         else:
             self._render_elements(canvas, slide, area)
+        if self._effective.status_bar:
+            self._render_status_bar(canvas, deck, slide, index, style_name)
+        return canvas
+
+    def render_anim(
+        self,
+        deck: Deck,
+        slide: Slide,
+        index: int,
+        style_name: str = "default",
+        reveals: Mapping[int, float] | None = None,
+    ) -> Canvas:
+        """Render a slide mid-build with per-element entrance progress (FR-ANIM-03).
+
+        *reveals* maps element indices (positions in ``slide.elements``) to
+        entrance progress in ``[0, 1]``: ``0`` hides the element, ``1`` renders
+        it exactly like :meth:`render`. Elements absent from the mapping are
+        fully revealed. Layout is static — hidden elements still reserve their
+        space, so revealed content never jumps (deterministic, NFR-05).
+        """
+        reveals = reveals or {}
+        canvas = Canvas(self.width, self.height, bg=self._background)
+        if self._background is not None:
+            canvas.fill(" ", TextStyle(bg=self._background))
+        area = content_area(self.width, self.height, margin=self._effective.margin)
+        if slide.placeholder is not None:
+            self._render_placeholder(canvas, slide, area)
+        else:
+            placed = list(enumerate(slide.elements))
+            absolute = [(i, el) for i, el in placed if el.rect is not None]
+            flow = [(i, el) for i, el in placed if el.rect is None]
+            for i, element in absolute:
+                rect = percent_rect(element.rect, area)  # type: ignore[arg-type]
+                self._render_element(
+                    canvas,
+                    element,
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    progress=reveals.get(i, 1.0),
+                )
+            cursor_y = area.y
+            for i, element in flow:
+                lines = self._element_lines(element, area.w)
+                height = len(lines)
+                if cursor_y + height > area.y + area.h:
+                    break  # clipped: overflow content is dropped (static layout)
+                self._blit_element(
+                    canvas,
+                    element,
+                    area.x,
+                    cursor_y,
+                    lines,
+                    progress=reveals.get(i, 1.0),
+                )
+                cursor_y += height + self._effective.gap
         if self._effective.status_bar:
             self._render_status_bar(canvas, deck, slide, index, style_name)
         return canvas
@@ -179,18 +295,35 @@ class SlideRenderer:
         # IMAGE / DIAGRAM are measured as placeholder boxes (3 rows).
         return [[""] for _ in range(3)]
 
-    def _blit_element(self, canvas: Canvas, element: Element, x: int, y: int, lines: list) -> None:
+    def _blit_element(
+        self,
+        canvas: Canvas,
+        element: Element,
+        x: int,
+        y: int,
+        lines: list,
+        progress: float = 1.0,
+    ) -> None:
         if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
+            if progress <= 0.0:
+                return
             label = self._placeholder_label(element)
             box_w = max(canvas.width - 2 * x - 2, 10)
-            style = self._on_bg(TextStyle(fg=self._placeholder_fg))
+            fg = self._placeholder_fg
+            if progress < 1.0:
+                base = self._background or (0, 0, 0)
+                fg = blend(base, fg, progress, base)
+            style = self._on_bg(TextStyle(fg=fg))
             canvas.blit_box(x, y, box_w, len(lines) + 2, style, title=label[: box_w - 4])
             hint = "renders in a later milestone"
             canvas.blit_text(hint, x + 2, y + (len(lines) + 2) // 2, style)
             return
+        if progress <= 0.0:
+            return
+        x, lines, opacity = _apply_entrance(element, x, lines, progress)
         for row, runs in enumerate(lines):
             for text, style in runs:
-                canvas.blit_text(text, x, y + row, self._on_bg(style), opacity=element.opacity)
+                canvas.blit_text(text, x, y + row, self._on_bg(style), opacity=opacity)
 
     def _placeholder_label(self, element: Element) -> str:
         if element.kind is ElementKind.DIAGRAM:
@@ -200,17 +333,49 @@ class SlideRenderer:
         return f" {alt} ({name}) "[:60]
 
     def _render_element(
-        self, canvas: Canvas, element: Element, x: int, y: int, w: int, h: int
+        self,
+        canvas: Canvas,
+        element: Element,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        progress: float = 1.0,
     ) -> None:
         lines = self._element_lines(element, max(w, 1))[: max(h - 2, 1)]
         if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
+            if progress <= 0.0:
+                return
             label = self._placeholder_label(element)
-            border = self._on_bg(TextStyle(fg=self._placeholder_fg))
+            fg = self._placeholder_fg
+            if progress < 1.0:
+                base = self._background or (0, 0, 0)
+                fg = blend(base, fg, progress, base)
+            border = self._on_bg(TextStyle(fg=fg))
             canvas.blit_box(x, y, max(w, 6), max(h, 3), border, title=label)
             return
+        self._blit_lines(canvas, element, x, y, lines, w, progress)
+
+    def _blit_lines(
+        self,
+        canvas: Canvas,
+        element: Element,
+        x: int,
+        y: int,
+        lines: list,
+        width: int,
+        progress: float,
+    ) -> None:
+        """Blit styled lines with entrance-effect transforms (FR-ANIM-03).
+
+        At ``progress=1.0`` (or for elements without ``anim:``) the blit is
+        byte-identical to the unanimated path; partial progress shifts,
+        fades, or reveals characters depending on the effect.
+        """
+        x, lines, opacity = _apply_entrance(element, x, lines, progress)
         for row, runs in enumerate(lines):
             for text, style in runs:
-                canvas.blit_text(text[:w], x, y + row, self._on_bg(style), opacity=element.opacity)
+                canvas.blit_text(text[:width], x, y + row, self._on_bg(style), opacity=opacity)
 
     def _render_status_bar(
         self, canvas: Canvas, deck: Deck, slide: Slide, index: int, style_name: str

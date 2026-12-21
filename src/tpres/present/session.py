@@ -4,6 +4,20 @@
 canvases back. It is driven by synthetic keys in tests/CI (no TTY needed) and
 by :class:`TerminalSession`'s raw-input loop in production.
 
+M3 animation layer (FR-ANIM-01..03):
+- Slide changes run the destination slide's resolved transition
+  (:mod:`tpres.anim.transitions`) over its duration on a drift-free frame
+  grid (FR-ANIM-01, FR-ANIM-02).
+- Elements carrying ``anim:`` are *fragments*: they start hidden on slide
+  entry, reveal per their ``delay=``, and animate in over ``dur=``
+  (FR-ANIM-03). ``N``/``P`` step fragments before/after slides (FR-NAV-01).
+- All time comes from the injectable ``clock`` (monotonic ms by default), so
+  tests and headless runs are deterministic (NFR-05).
+
+Frames flow through a :class:`~tpres.record.sink.FrameSink`
+(:class:`~tpres.record.sink.TerminalSink` live; M8's CastSink drops in beside
+it — FR-RECORD-06 groundwork).
+
 Terminal entry/exit (FR-RENDER-10): alt-screen on, real cursor hidden, own
 pointer drawn; full restore on exit *including crash* via atexit + signal
 handlers.
@@ -12,20 +26,44 @@ handlers.
 from __future__ import annotations
 
 import atexit
+import math
 import os
 import signal
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from tpres.anim.timeline import DEFAULT_FPS
+from tpres.anim.transitions import is_animated, transition_frame
 from tpres.canvas.canvas import Canvas
 from tpres.canvas.cell import RGB, Cell, TextStyle
 from tpres.deck.model import Deck, Slide, Transition
 from tpres.present.input import KeyDecoder, RawInput
 from tpres.present.keymap import action_for_key
+from tpres.record.sink import FrameSink, TerminalSink
 from tpres.render.slide import RenderOptions, SlideRenderer
 from tpres.style.loader import load_style
 from tpres.style.model import Style
+
+# Default entrance duration for `anim:` elements without `dur=` (FR-ANIM-03);
+# matches the style transition default so decks animate at one consistent cadence.
+DEFAULT_ANIM_DUR_MS = 500
+
+
+def _monotonic_ms() -> float:
+    return time.monotonic() * 1000.0
+
+
+@dataclass
+class _TransitionState:
+    """An in-flight slide transition (FR-ANIM-02)."""
+
+    name: str
+    dur_ms: int
+    source: Canvas  # fully-rendered canvas of the slide being left
+    start_ms: float
+
 
 ALT_SCREEN_ON = "\x1b[?1049h\x1b[?25l"  # alt screen + hide real cursor
 ALT_SCREEN_OFF = "\x1b[0m\x1b[?25h\x1b[?1049l"  # SGR reset + show cursor + leave
@@ -62,6 +100,8 @@ class Session:
     height: int = 24
     style_name: str = "default"
     render_options: RenderOptions = field(default_factory=RenderOptions)
+    # Injectable wall clock in milliseconds (NFR-05 determinism; tests inject).
+    clock: Callable[[], float] = field(default_factory=lambda: _monotonic_ms)
 
     style: Style = field(init=False)
     index: int = 0
@@ -73,6 +113,12 @@ class Session:
     _message: str = ""
     _decoder: KeyDecoder = field(default_factory=KeyDecoder)
     _renderer: SlideRenderer = field(init=False)
+    # Animation state (FR-ANIM-01..03).
+    _transition: _TransitionState | None = field(default=None, init=False, repr=False)
+    _frag_order: list[int] = field(default_factory=list, init=False, repr=False)
+    _frag_shown: int = field(default=0, init=False, repr=False)
+    _frag_revealed_at: list[float] = field(default_factory=list, init=False, repr=False)
+    _slide_entered_ms: float = field(default=0.0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.deck.size is not None:
@@ -81,6 +127,8 @@ class Session:
         self._renderer = SlideRenderer(
             self.width, self.height, self.render_options, style=self.style
         )
+        if self.deck.slides:
+            self._enter_slide(0, source=None)
 
     # -- rendering ---------------------------------------------------------
 
@@ -102,10 +150,30 @@ class Session:
         return Transition(name=name, dur_ms=dur_ms)
 
     def current_canvas(self) -> Canvas:
-        """Render the current slide; B/W screens layer over it (FR-NAV-01)."""
-        canvas = self._renderer.render(
-            self.deck, self.slide, self.index, style_name=self.style_name
-        )
+        """Render the current slide; B/W screens layer over it (FR-NAV-01).
+
+        While a transition is in flight (FR-ANIM-02) this returns the
+        interpolated A→B frame; fragment entrance progress (FR-ANIM-03) is
+        sampled from the injectable clock, so every frame is deterministic.
+        """
+        now = self._now_ms()
+        self._sync_fragments(now)
+        if self._transition is not None:
+            elapsed = now - self._transition.start_ms
+            if elapsed < self._transition.dur_ms:
+                target = self._slide_canvas(self._fragment_reveals(now))
+                canvas = transition_frame(
+                    self._transition.name,
+                    self._transition.source,
+                    target,
+                    elapsed / self._transition.dur_ms,
+                )
+                return self._overlay(canvas)
+            self._transition = None
+        return self._overlay(self._slide_canvas(self._fragment_reveals(now)))
+
+    def _overlay(self, canvas: Canvas) -> Canvas:
+        """Layer status messages and B/W screens over a slide canvas."""
         if self._message:
             self._draw_message(canvas)
         if self.black:
@@ -113,6 +181,118 @@ class Session:
         elif self.white:
             self._draw_screen(canvas, (255, 255, 255), " ")
         return canvas
+
+    def _slide_canvas(self, reveals: dict[int, float]) -> Canvas:
+        """Render the current slide with fragment entrance progress."""
+        if reveals:
+            return self._renderer.render_anim(
+                self.deck,
+                self.slide,
+                self.index,
+                style_name=self.style_name,
+                reveals=reveals,
+            )
+        return self._renderer.render(self.deck, self.slide, self.index, style_name=self.style_name)
+
+    # -- animation timing (FR-ANIM-01..03) ----------------------------------
+
+    def _now_ms(self) -> float:
+        return self.clock()
+
+    def _enter_slide(self, index: int, source: Canvas | None) -> None:
+        """Start a slide's fragment schedule and transition (FR-ANIM-02/03).
+
+        *source* is the canvas of the slide being left; when present and the
+        destination's resolved transition is animated, an in-flight transition
+        is started from it.
+        """
+        now = self._now_ms()
+        self._slide_entered_ms = now
+        slide = self.deck.slides[index]
+        self._frag_order = [i for i, el in enumerate(slide.elements) if el.anim is not None]
+        self._frag_shown = 0
+        self._frag_revealed_at = [
+            self._scheduled_reveal_ms(order) for order in range(len(self._frag_order))
+        ]
+        transition = self.transition_for(slide)
+        if (
+            source is not None
+            and is_animated(transition.name)
+            and transition.dur_ms is not None
+            and transition.dur_ms > 0
+        ):
+            self._transition = _TransitionState(
+                name=transition.name, dur_ms=transition.dur_ms, source=source, start_ms=now
+            )
+        else:
+            self._transition = None
+
+    def _scheduled_reveal_ms(self, order: int) -> float:
+        """Wall-clock ms at which fragment *order* reveals on slide entry.
+
+        Fragments reveal per their ``delay=`` directive (default 0 — FR-ANIM-03
+        sequencing is author-controlled); ``N`` pulls a fragment forward.
+        """
+        element = self.slide.elements[self._frag_order[order]]
+        delay = element.anim.delay_ms if element.anim and element.anim.delay_ms else 0
+        return self._slide_entered_ms + delay
+
+    def _fragment_dur_ms(self, order: int) -> int:
+        element = self.slide.elements[self._frag_order[order]]
+        if element.anim and element.anim.dur_ms:
+            return element.anim.dur_ms
+        return DEFAULT_ANIM_DUR_MS
+
+    def _sync_fragments(self, now: float) -> None:
+        """Reveal every fragment whose scheduled time has passed (FR-ANIM-03)."""
+        while (
+            self._frag_shown < len(self._frag_order)
+            and now >= self._frag_revealed_at[self._frag_shown]
+        ):
+            self._frag_shown += 1
+
+    def _fragment_reveals(self, now: float) -> dict[int, float]:
+        """Entrance progress per animated element index (FR-ANIM-03)."""
+        reveals: dict[int, float] = {}
+        for order, element_index in enumerate(self._frag_order):
+            if order >= self._frag_shown:
+                reveals[element_index] = 0.0
+                continue
+            dur = self._fragment_dur_ms(order)
+            elapsed = now - self._frag_revealed_at[order]
+            reveals[element_index] = 1.0 if dur <= 0 else min(max(elapsed / dur, 0.0), 1.0)
+        return reveals
+
+    def animating(self) -> bool:
+        """True while a transition or fragment entrance is in progress."""
+        return self._next_event_ms(self._now_ms()) is not None
+
+    def _next_event_ms(self, now: float) -> float | None:
+        """Ms until the next animation state change; None when idle.
+
+        Used by the run loop to pace frame delivery at the animation fps
+        (FR-ANIM-01, NFR-03) and to wake exactly at animation boundaries.
+        """
+        candidates: list[float] = []
+        if self._transition is not None:
+            end = self._transition.start_ms + self._transition.dur_ms
+            if end > now:
+                candidates.append(end)
+        if self._frag_shown < len(self._frag_order):
+            reveal_at = self._frag_revealed_at[self._frag_shown]
+            if math.isfinite(reveal_at) and reveal_at > now:
+                candidates.append(reveal_at)
+        for order in range(self._frag_shown):
+            end = self._frag_revealed_at[order] + self._fragment_dur_ms(order)
+            if end > now:
+                candidates.append(end)
+        future = [value for value in candidates if value > now]
+        return min(future) - now if future else None
+
+    def _reveal_next_fragment(self) -> None:
+        """``N`` on a slide with pending fragments reveals the next one."""
+        self._frag_shown += 1
+        self._frag_revealed_at[self._frag_shown - 1] = self._now_ms()
 
     def _draw_screen(self, canvas: Canvas, color: RGB, char: str) -> None:
         cell = Cell(char=char, fg=color, bg=color)
@@ -160,14 +340,42 @@ class Session:
     def _jump_to(self, number: int) -> None:
         """Jump to deck index (skipped slides remain reachable, FR-NAV-03)."""
         target = min(max(number - 1, 0), len(self.deck.slides) - 1)
+        self._goto(target)
+
+    def _goto(self, target: int) -> None:
+        """Move to deck index *target*, starting the transition (FR-ANIM-02).
+
+        The slide being left is snapshotted as the transition's source canvas
+        (its fully-revealed static render); the destination slide's resolved
+        transition then animates A→B over its duration.
+        """
+        if target == self.index or not (0 <= target < len(self.deck.slides)):
+            return
+        source = self._renderer.render(
+            self.deck,
+            self.deck.slides[self.index],
+            self.index,
+            style_name=self.style_name,
+        )
         self.index = target
         self._pending_exit = False
+        self._enter_slide(target, source)
 
     def _do_action(self, action: str) -> bool:
         if action == "next":
-            self._move(+1)
+            # FR-NAV-01: N advances fragments first, then slides (FR-ANIM-03).
+            if self._frag_shown < len(self._frag_order):
+                self._reveal_next_fragment()
+            else:
+                self._move(+1)
         elif action == "prev":
-            self._move(-1)
+            if self._frag_shown > 0:
+                self._frag_shown -= 1
+                # P cancels the fragment's scheduled reveal (it stays hidden
+                # until N pulls it forward; re-entering the slide reschedules).
+                self._frag_revealed_at[self._frag_shown] = math.inf
+            else:
+                self._move(-1)
         elif action == "first":
             self._move_to_edge(forward=False)
         elif action == "last":
@@ -210,26 +418,27 @@ class Session:
     def _move(self, step: int) -> None:
         target = self._next_visible(self.index, step)
         if target is not None:
-            self.index = target
-            self._pending_exit = False
+            self._goto(target)
 
     def _move_to_edge(self, forward: bool) -> None:
-        if forward:
-            for index in range(len(self.deck.slides) - 1, -1, -1):
-                if not self.deck.slides[index].skip:
-                    self.index = index
-                    break
-        else:
-            for index in range(len(self.deck.slides)):
-                if not self.deck.slides[index].skip:
-                    self.index = index
-                    break
         self._pending_exit = False
+        indices = (
+            range(len(self.deck.slides) - 1, -1, -1) if forward else range(len(self.deck.slides))
+        )
+        for index in indices:
+            if not self.deck.slides[index].skip:
+                self._goto(index)
+                return
 
     # -- live run loop -----------------------------------------------------
 
     def run(self, out: Callable[[bytes], None] | None = None) -> None:
         """Present interactively on the controlling terminal (FR-NAV-01).
+
+        Frames flow through a :class:`~tpres.record.sink.FrameSink`
+        (FR-RECORD-06): full repaint at frame 0, minimal diffs afterwards.
+        While animating (FR-ANIM-01..03), input is polled at the frame
+        cadence and the loop also wakes at animation boundaries.
 
         Non-TTY stdin: renders the first slide once and returns (headless CI
         smoke; deterministic export arrives in M8).
@@ -241,14 +450,19 @@ class Session:
             write(self.current_canvas().render())
             return
         terminal.enter()
+        sink: FrameSink = TerminalSink(write)
+        sink.begin(self.width, self.height)
         try:
             with RawInput() as raw:
                 prev: Canvas | None = None
                 while True:
                     canvas = self.current_canvas()
-                    write(canvas.render() if prev is None else canvas.diff(prev))
+                    if prev is None:
+                        sink.frame(canvas.render(), None)  # full repaint (FR-RENDER-06)
+                    else:
+                        sink.frame(None, canvas.diff(prev))  # minimal diff (FR-RENDER-07)
                     prev = canvas
-                    data = raw.read(timeout=0.05)
+                    data = raw.read(timeout=self._frame_wait_s())
                     if data:
                         for event in self._decoder.feed(data):
                             if self._dispatch(event.name):
@@ -259,7 +473,20 @@ class Session:
                             if self._dispatch(event.name):
                                 return
         finally:
+            sink.end()
             terminal.exit()
+
+    def _frame_wait_s(self) -> float:
+        """Input-poll timeout: frame cadence while animating, else 50 ms.
+
+        Polling at ``1/fps`` during animation sustains the FR-ANIM-01 frame
+        rate (NFR-03); clamping to the next event boundary wakes the loop
+        exactly when an animation completes.
+        """
+        wait_ms = self._next_event_ms(self._now_ms())
+        if wait_ms is None:
+            return 0.05
+        return max(0.0, min(wait_ms / 1000.0, 1.0 / DEFAULT_FPS))
 
 
 def _stdout_writer() -> Callable[[bytes], None]:

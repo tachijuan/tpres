@@ -1,0 +1,53 @@
+fade-in t=0.25
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typing fragment                                           
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 
+[2J===FRAME===
+fade-in t=0.5
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typing fragment                                           
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 
+[2J===FRAME===
+fade-in t=0.75
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typing fragment                                           
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 

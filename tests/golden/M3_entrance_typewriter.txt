@@ -1,0 +1,53 @@
+typewriter t=0.25
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typ                                                       
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 
+[2J===FRAME===
+typewriter t=0.5
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typing                                                    
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 
+[2J===FRAME===
+typewriter t=0.75
+  Fading fragment                                           
+                                                            
+  Sliding fragment                                          
+                                                            
+  Typing frag                                               
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ 1/1  Golden Anim                                   default 

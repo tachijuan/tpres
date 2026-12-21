@@ -69,19 +69,19 @@ M5/M6/M7 are parallelizable where noted.
 - [x] Tests: merge/extends unit tests; golden render changes with style; bad key error
 - Acceptance: `tpres style new` scaffolds; golden test proves style effect
 
-## M3 — Animation timeline + transitions — Status: implementing  (size: L)
+## M3 — Animation timeline + transitions — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M3.md; worst-case frame diff 5.3 ms vs 100 ms gate)
 
-- [ ] `Timeline`/easing/drift-free scheduler ≥30 fps (FR-ANIM-01)
-- [ ] Transitions: cut/fade/wipe/slide-left/black/white; style default; per-slide
+- [x] `Timeline`/easing/drift-free scheduler ≥30 fps (FR-ANIM-01)
+- [x] Transitions: cut/fade/wipe/slide-left/black/white; style default; per-slide
       override (FR-ANIM-02)
-- [ ] Per-element `anim:` fragments with delay/dur (fade-in, slide-in, typewriter)
+- [x] Per-element `anim:` fragments with delay/dur (fade-in, slide-in, typewriter)
       (FR-ANIM-03)
-- [ ] `FrameSink` split: TerminalSink live + headless sink (FR-RECORD-06 groundwork)
-- [ ] 30 fps stress test: worst-case frame diff ≤100 ms at 80×24 (NFR-03)
-- [ ] Tests: golden frame sequences for each transition; perf assertion
+- [x] `FrameSink` split: TerminalSink live + headless sink (FR-RECORD-06 groundwork)
+- [x] 30 fps stress test: worst-case frame diff ≤100 ms at 80×24 (NFR-03)
+- [x] Tests: golden frame sequences for each transition; perf assertion
 - Acceptance: golden transitions match; stress test passes
 
-## M4 — Magic Move — Status: pending  (size: L)
+## M4 — Magic Move — Status: implementing  (size: L)
 
 - [ ] Element identity resolution: explicit id > content-hash fallback, greedy 1:1,
       lint warning on ambiguity (FR-ANIM-04)

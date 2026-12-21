@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 from tpres.deck.directives import (
+    SLIDE_KEYS,
     Directive,
     PendingDirectives,
     apply_element_directives,
@@ -357,8 +358,14 @@ def _parse_slide_block(
                 index += 1
                 continue
             flush_all()
-            apply_slide_directive(slide, directive, diagnostics)
+            at_slide_start = not slide.elements
+            apply_slide_directive(slide, directive, diagnostics, slide_start=at_slide_start)
             element_keys, _, _ = split_directive_keys(directive)
+            if at_slide_start and directive.keys.keys() & (SLIDE_KEYS - {"dur"}):
+                # FR-PARSE-04: a slide-start directive configures the slide, so
+                # its dur/delay belong to the slide's transition — not to the
+                # next element's entrance anim.
+                element_keys = {k: v for k, v in element_keys.items() if k not in ("dur", "delay")}
             pending = (
                 PendingDirectives(values=element_keys, file=file, line=line_no)
                 if element_keys

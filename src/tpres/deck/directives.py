@@ -207,16 +207,25 @@ def apply_element_directives(
 
 
 def apply_slide_directive(
-    slide: Slide, directive: Directive, diagnostics: list[Diagnostic]
+    slide: Slide,
+    directive: Directive,
+    diagnostics: list[Diagnostic],
+    slide_start: bool = True,
 ) -> None:
-    """Apply a slide-start directive to *slide* (FR-PARSE-05 slide keys).
+    """Apply a slide directive's slide/deck keys (FR-PARSE-05 slide keys).
 
     Element keys are collected into *pending* by the caller via
     :func:`split_directive_keys`; this function handles slide/deck keys and
     warns about unknown ones (FR-PARSE-09).
+
+    ``slide_start=False`` marks a directive found mid-slide: FR-PARSE-04 says
+    it applies to the *next block element*, so the shared ``dur`` key (both an
+    element and a slide key) must not stomp the slide's transition duration.
     """
     for key, value in directive.keys.items():
         if key in SLIDE_KEYS:
+            if key == "dur" and not slide_start:
+                continue  # mid-slide dur= is an element key for the next block
             _apply_slide_key(slide, key, value, directive, diagnostics)
         elif key in ELEMENT_KEYS or key in DECK_KEYS:
             continue  # handled by the parser (pending element / include)
