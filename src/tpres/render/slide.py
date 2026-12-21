@@ -4,9 +4,11 @@ Turns a parsed :class:`~tpres.deck.model.Slide` into a fully painted canvas
 including the status bar (FR-NAV-04). Palette, margins, and the title font come
 from the style system (M2, FR-STYLE-*): the renderer consumes a validated
 :class:`~tpres.style.model.Style` and never raw TOML (FR-STYLE-06). Animations
-(M3) and image protocols (M5) layer on top of this static renderer; images and
-diagrams currently draw placeholder boxes (FR-DIAGRAM-05-style graceful
-degradation).
+(M3) and image protocols (M5) layer on top of this static renderer. Diagrams
+render through the plugin registry (M7, FR-DIAGRAM-*): capability negotiation
+owns the format (FR-DIAGRAM-07), renders are disk-cached (FR-DIAGRAM-03), and
+a missing plugin or binary degrades to a placeholder box naming the gap
+(FR-DIAGRAM-05, NFR-07).
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from tpres.canvas.image import (
     scale_raster,
 )
 from tpres.deck.model import Deck, Element, ElementKind, Slide
+from tpres.diagrams.registry import DiagramRegistry, DiagramRender, default_registry
 from tpres.gfx.halfblock import rasterize_halfblock
 from tpres.gfx.protocol import get_protocol
 from tpres.render.layout import ContentArea, content_area, percent_rect, split_placed
@@ -142,6 +145,8 @@ class SlideRenderer:
     SGR colors to 256 approximations (FR-RENDER-02). *tte* is the FR-ANIM-06
     effect adapter for ``anim=tte:<name>`` entrances; one is created when not
     injected (sessions share theirs so drives are cached once per process).
+    *diagrams* is the FR-DIAGRAM-02 plugin registry driving diagram elements;
+    the process-wide default is used when not injected (tests inject fakes).
     """
 
     width: int
@@ -151,12 +156,14 @@ class SlideRenderer:
     protocol: str = "halfblock"
     truecolor: bool = True
     tte: TteAdapter | None = None
+    diagrams: DiagramRegistry | None = None
 
     def __post_init__(self) -> None:
         self._payload_protocol = get_protocol(self.protocol)
         self._truecolor = self.truecolor
         self._image_cache = ImageCache()
         self._tte = self.tte if self.tte is not None else TteAdapter()
+        self._diagrams = self.diagrams if self.diagrams is not None else default_registry()
         style = self.style if self.style is not None else load_style("default")
         self.style = style
         palette = style.palette
@@ -249,6 +256,32 @@ class SlideRenderer:
                         )
                         cursor_y += ih + self._effective.gap
                         continue
+                elif element.kind is ElementKind.DIAGRAM:
+                    progress = reveals.get(i, 1.0)
+                    result, placement = self._place_flow_diagram(element, area, cursor_y)
+                    if placement is not None:
+                        img, ix, iy, iw, ih = placement
+                        self._draw_image(
+                            canvas,
+                            element,
+                            img,
+                            ix,
+                            iy,
+                            iw,
+                            ih,
+                            progress=progress,
+                        )
+                        cursor_y += ih + self._effective.gap
+                        continue
+                    # FR-DIAGRAM-05: placeholder naming the plugin gap (NFR-07).
+                    lines = self._element_lines(element, area.w)
+                    if cursor_y + len(lines) > area.y + area.h:
+                        break  # clipped: overflow content is dropped
+                    self._draw_diagram_placeholder(
+                        canvas, element, area.x, cursor_y, result.reason, progress=progress
+                    )
+                    cursor_y += len(lines) + self._effective.gap
+                    continue
                 lines = self._element_lines(element, area.w)
                 height = len(lines)
                 if cursor_y + height > area.y + area.h:
@@ -294,6 +327,13 @@ class SlideRenderer:
                 continue
             if element.kind is ElementKind.IMAGE:
                 placement = self._flow_place(element, area, cursor_y)
+                if placement is not None:
+                    _, ix, iy, iw, ih = placement
+                    rects[index] = Rect(ix, iy, iw, ih)
+                    cursor_y += ih + self._effective.gap
+                    continue
+            elif element.kind is ElementKind.DIAGRAM:
+                _, placement = self._place_flow_diagram(element, area, cursor_y)
                 if placement is not None:
                     _, ix, iy, iw, ih = placement
                     rects[index] = Rect(ix, iy, iw, ih)
@@ -365,6 +405,21 @@ class SlideRenderer:
                     self._draw_image(canvas, element, img, ix, iy, iw, ih)
                     cursor_y += ih + self._effective.gap
                     continue
+            elif element.kind is ElementKind.DIAGRAM:
+                result, placement = self._place_flow_diagram(element, area, cursor_y)
+                if placement is not None:
+                    img, ix, iy, iw, ih = placement
+                    self._draw_image(canvas, element, img, ix, iy, iw, ih)
+                    cursor_y += ih + self._effective.gap
+                    continue
+                # FR-DIAGRAM-05: placeholder naming the plugin gap (NFR-07);
+                # the M1 3-row reservation geometry is unchanged.
+                lines = self._element_lines(element, area.w)
+                if cursor_y + len(lines) > area.y + area.h:
+                    break  # clipped: overflow content is dropped (static layout)
+                self._draw_diagram_placeholder(canvas, element, area.x, cursor_y, result.reason)
+                cursor_y += len(lines) + self._effective.gap
+                continue
             lines = self._element_lines(element, area.w)
             height = len(lines)
             if cursor_y + height > area.y + area.h:
@@ -397,7 +452,9 @@ class SlideRenderer:
             base = TextStyle(fg=self._code_fg)
             styled = highlight_lines(element.text, element.lang, self.options.highlight, base)
             return [[(text, style) for text, style in line] for line in styled]
-        # IMAGE / DIAGRAM are measured as placeholder boxes (3 rows).
+        # IMAGE / DIAGRAM degrade to placeholder boxes: the 3-row reservation
+        # below is the M1 placeholder geometry (FR-DIAGRAM-05). Rendered
+        # diagrams take the image path instead (_place_flow_diagram).
         return [[""] for _ in range(3)]
 
     def _blit_element(
@@ -409,7 +466,7 @@ class SlideRenderer:
         lines: list,
         progress: float = 1.0,
     ) -> None:
-        if element.kind in (ElementKind.IMAGE, ElementKind.DIAGRAM):
+        if element.kind is ElementKind.IMAGE:
             if progress <= 0.0:
                 return
             label = self._placeholder_label(element)
@@ -555,10 +612,17 @@ class SlideRenderer:
             canvas.blit_box(x, y, max(w, 6), max(h, 3), border, title=label)
             return
         if element.kind is ElementKind.DIAGRAM:
-            # Diagrams stay placeholder boxes until the M7 plugin system.
             if progress <= 0.0:
                 return
+            result, placement = self._place_diagram(element, x, y, max(w, 1), max(h, 1))
+            if placement is not None:
+                img, ix, iy, iw, ih = placement
+                self._draw_image(canvas, element, img, ix, iy, iw, ih, progress=progress)
+                return
+            # FR-DIAGRAM-05: placeholder naming the plugin gap (NFR-07).
             label = self._placeholder_label(element)
+            if result.reason:
+                label = f"{label}({result.reason})"
             fg = self._placeholder_fg
             if progress < 1.0:
                 base = self._background or (0, 0, 0)
@@ -567,6 +631,90 @@ class SlideRenderer:
             canvas.blit_box(x, y, max(w, 6), max(h, 3), border, title=label)
             return
         self._blit_lines(canvas, element, x, y, lines, w, progress)
+
+    # -- diagrams (FR-DIAGRAM-05, -07) ------------------------------------------
+
+    def _diagram_flow_box(
+        self, element: Element, area: ContentArea, cursor_y: int
+    ) -> tuple[int, int, int, int]:
+        """Default cell box for a flow-positioned diagram.
+
+        The style's ``[diagram]`` size (FR-STYLE-01) clamped to the content
+        area and the remaining flow space; a plugin's ``preferred_aspect``
+        hint (FR-DIAGRAM-01) biases the width when the diagram has no rect.
+        """
+        width = self.style.diagram.width_cells
+        height = self.style.diagram.height_cells
+        hints = self._diagrams.hints_for(element.lang or "")
+        if hints.preferred_aspect is not None:
+            width = max(hints.min_width_cells, round(height * hints.preferred_aspect))
+        width = min(max(width, 1), area.w)
+        height = min(max(height, 1), max(area.y + area.h - cursor_y, 1))
+        return area.x, cursor_y, width, max(height, 1)
+
+    def _place_flow_diagram(
+        self, element: Element, area: ContentArea, cursor_y: int
+    ) -> tuple[DiagramRender, tuple[RasterImage, int, int, int, int] | None]:
+        """:meth:`_place_diagram` over the element's default flow box."""
+        return self._place_diagram(element, *self._diagram_flow_box(element, area, cursor_y))
+
+    def _place_diagram(
+        self, element: Element, box_x: int, box_y: int, box_w: int, box_h: int
+    ) -> tuple[DiagramRender, tuple[RasterImage, int, int, int, int] | None]:
+        """Render *element*'s diagram and fit it into a cell box.
+
+        Returns ``(result, placement)``: *placement* is
+        ``(raster, x, y, w_cells, h_cells)`` on success, ``None`` when the
+        render failed — the caller then draws the placeholder box naming the
+        gap in *result.reason* (FR-DIAGRAM-05, NFR-07). Capability
+        negotiation owns the format (FR-DIAGRAM-07) and the registry caches
+        renders on disk (FR-DIAGRAM-03).
+        """
+        result = self._diagrams.render(
+            element.text,
+            element.lang or "",
+            box_w,
+            box_h,
+            protocol=self.protocol,
+        )
+        if result.image is None:
+            return result, None
+        img = result.image
+        off_x, off_y, w_cells, h_cells = fit_cells(
+            img.width, img.height, box_w, box_h, element.fit or "contain"
+        )
+        scaled = scale_raster(img, w_cells * CELL_W_PX, h_cells * CELL_H_PX)
+        return result, (scaled, box_x + off_x, box_y + off_y, w_cells, h_cells)
+
+    def _draw_diagram_placeholder(
+        self,
+        canvas: Canvas,
+        element: Element,
+        x: int,
+        y: int,
+        reason: str,
+        progress: float = 1.0,
+    ) -> None:
+        """Placeholder box naming the plugin gap (FR-DIAGRAM-05, NFR-07).
+
+        The M1 flow-placeholder geometry is preserved (full-width box, 5
+        rows, reason line at row +2); only the hint text is now the
+        actionable gap instead of a milestone notice.
+        """
+        if progress <= 0.0:
+            return
+        label = self._placeholder_label(element)
+        if reason:
+            label = f"{label}({reason})"
+        box_w = max(canvas.width - 2 * x - 2, 10)
+        box_h = 5
+        fg = self._placeholder_fg
+        if progress < 1.0:
+            base = self._background or (0, 0, 0)
+            fg = blend(base, fg, progress, base)
+        style = self._on_bg(TextStyle(fg=fg))
+        canvas.blit_box(x, y, box_w, box_h, style, title=label[: box_w - 4])
+        canvas.blit_text(reason or "no diagram plugin", x + 2, y + 2, style)
 
     def _blit_lines(
         self,

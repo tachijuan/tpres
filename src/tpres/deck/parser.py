@@ -33,23 +33,31 @@ from tpres.deck.model import (
     Slide,
     Span,
 )
+from tpres.diagrams.registry import default_registry
 
 # ---------------------------------------------------------------------------
-# Diagram language registry (FR-PARSE-08). Plugins formally register in M7;
-# until then these names route fences to Diagram elements so authoring can
-# start, and unknown fences become Code elements.
+# Diagram language registry (FR-PARSE-08). The plugin registry (M7,
+# FR-DIAGRAM-02) is the source of truth: a fence whose info string matches a
+# registered plugin language becomes a Diagram element, anything else a Code
+# element. Embedders/tests can register additional names on top.
 # ---------------------------------------------------------------------------
 
-_DIAGRAM_LANGUAGES: set[str] = {"d2", "mermaid", "latex", "math", "chem", "chemistry"}
+_EXTRA_DIAGRAM_LANGUAGES: set[str] = set()
 
 
 def register_diagram_language(language: str) -> None:
     """Register a fence language that renders through a diagram plugin."""
-    _DIAGRAM_LANGUAGES.add(language.lower())
+    _EXTRA_DIAGRAM_LANGUAGES.add(language.lower())
 
 
 def registered_diagram_languages() -> set[str]:
-    return set(_DIAGRAM_LANGUAGES)
+    """Every language routed to diagram plugins (registry + extras)."""
+    return default_registry().languages() | set(_EXTRA_DIAGRAM_LANGUAGES)
+
+
+def is_diagram_language(language: str | None) -> bool:
+    """True when a fence *language* routes to a diagram plugin (FR-PARSE-08)."""
+    return bool(language) and language.lower() in registered_diagram_languages()
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +416,7 @@ def _parse_slide_block(
                         source_line=stripped,
                     )
                 )
-            kind = ElementKind.DIAGRAM if lang in _DIAGRAM_LANGUAGES else ElementKind.CODE
+            kind = ElementKind.DIAGRAM if is_diagram_language(lang) else ElementKind.CODE
             element = Element(
                 kind=kind,
                 text="\n".join(code_lines),

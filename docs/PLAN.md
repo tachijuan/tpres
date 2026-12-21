@@ -141,20 +141,43 @@ M5/M6/M7 are parallelizable where noted.
 - Acceptance: goldens match; TTE failure path degrades without crash
   (M6_tte.py green headlessly)
 
-## M7 — Diagram plugins — Status: implementing  (size: M)
+## M7 — Diagram plugins — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M7.md)
 
-- [ ] Plugin API + `RenderRequest` contract (pixels only) (FR-DIAGRAM-01)
-- [ ] Registry: builtins + entry points + local dirs (FR-DIAGRAM-02)
-- [ ] Cache under `~/.cache/tpres/diagrams/` (FR-DIAGRAM-03)
-- [ ] Reference plugins: d2, mermaid, latex/math, chemistry — runtime-detected binaries
-      (FR-DIAGRAM-04)
-- [ ] Placeholder-on-missing-binary; capability negotiation owns format choice
-      (FR-DIAGRAM-05,07)
-- [ ] `tpres diag diagrams` (FR-DIAGRAM-06)
-- [ ] Tests: fake in-process plugin round-trips cache; unknown fence → placeholder
+- [x] Plugin API + `RenderRequest` contract (pixels only) (FR-DIAGRAM-01)
+      — `src/tpres/diagrams/plugin_api.py` (`RenderRequest`/`PluginHints`/
+      `DiagramPlugin` protocol; plugins return `RasterImage` or `None`;
+      `SubprocessDiagramPlugin` template: runtime detection, timeout,
+      Pillow decode, exact-size resample)
+- [x] Registry: builtins + entry points + local dirs (FR-DIAGRAM-02)
+      — `src/tpres/diagrams/registry.py` (`build_registry`: builtins →
+      entry-point group `tpres.diagrams` → `./tpres/diagrams/*.py` → XDG
+      user dir; later shadows earlier by name; broken modules warn, never
+      crash; parser fence routing now consults the registry, FR-PARSE-08)
+- [x] Cache under `~/.cache/tpres/diagrams/` (FR-DIAGRAM-03)
+      — `src/tpres/diagrams/cache.py` (`sha256(plugin+source+fmt+w+h)` PNG
+      entries, XDG-aware `default_cache_dir`; corrupt entry = miss;
+      unwritable dir degrades to render-every-time with one warning)
+- [x] Reference plugins: d2, mermaid, latex/math, chemistry — runtime-detected binaries
+      (FR-DIAGRAM-04) — `src/tpres/diagrams/builtin/{d2,mermaid,latex,chem}.py`
+      (d2 CLI; mmdc -w/-H at request pixels; tectonic-or-pdflatex + pdftoppm
+      chain; obabel stub — all `shutil.which`-detected, NFR-01/07)
+- [x] Placeholder-on-missing-binary; capability negotiation owns format choice
+      (FR-DIAGRAM-05,07) — `negotiate_format` (plugin_api) is the single
+      negotiation seam; `render/slide.py` renders diagrams through the
+      injected registry (style `[diagram]` default size, fit/anim/payload
+      path shared with images) and on any failure draws the placeholder box
+      naming the language + missing binary; failures memoized per registry
+      (one probe per process, not per frame)
+- [x] `tpres diag diagrams` (FR-DIAGRAM-06) — `cli.cmd_diag`: per-plugin
+      availability + fence languages + origin, active protocol chain,
+      cache location
+- [x] Tests: fake in-process plugin round-trips cache; unknown fence → placeholder
+      — `tests/unit/test_diagram_{plugin_api,cache,registry,plugins}.py`,
+      `tests/unit/test_render_diagrams.py`, updated `test_cli_diag.py`
 - Acceptance: `tpres diag diagrams` output correct; cache hit skips re-render
+  (`tests/acceptance/M7_diagrams.py` green headlessly)
 
-## M8 — Recording/export — Status: pending  (size: M)
+## M8 — Recording/export — Status: implementing  (size: M)
 
 - [ ] `CastSink`: asciicast v2 NDJSON writer, owns JSON escaping (FR-RECORD-03)
 - [ ] `tpres export` headless deterministic run: `--size/--fps/--hold` (FR-RECORD-02)

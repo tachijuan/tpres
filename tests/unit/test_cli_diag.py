@@ -45,9 +45,23 @@ class TestDiagTerminal:
         assert main(["diag", "terminal"]) == 0
         assert "truecolor: no" in capsys.readouterr().out
 
-    def test_diag_diagrams_stub_exits_zero(
+    def test_diag_diagrams_lists_plugins_and_chain(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
-        # FR-DIAGRAM-06 lands in M7; the stub must not look like a failure.
-        assert main(["diag", "diagrams"]) == 0
-        assert "M7" in capsys.readouterr().err
+        # FR-DIAGRAM-06: plugins, availability, and the active protocol chain.
+        from tpres.diagrams.registry import reset_default_registry
+
+        monkeypatch.delenv("TPRES_GFX", raising=False)
+        reset_default_registry()
+        try:
+            assert main(["diag", "diagrams"]) == 0
+            out = capsys.readouterr().out
+            for plugin in ("d2", "mermaid", "latex", "chemistry"):
+                assert f"  {plugin}:" in out
+            assert "available" in out  # availability is always reported
+            assert "[fences: d2]" in out
+            assert "protocol chain: iterm2 -> kitty -> sixel -> halfblock" in out
+            assert "active protocol:" in out
+            assert "cache:" in out
+        finally:
+            reset_default_registry()
