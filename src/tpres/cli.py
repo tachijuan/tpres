@@ -1,0 +1,67 @@
+"""tpres command-line interface.
+
+Subcommands are stubbed until their milestone lands (see docs/PLAN.md):
+present/edit (M1, M9), export/play (M8), style (M2), diag (M5, M7), lint (M9).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from tpres import __version__
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="tpres",
+        description="TUI-driven presentation engine: markdown in, terminal presentations out.",
+    )
+    parser.add_argument("--version", action="version", version=f"tpres {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("present", help="Present a markdown deck (interactive)")
+    p.add_argument("deck", help="Path to the markdown deck file")
+    p.add_argument("--style", help="Style template name or path")
+
+    p = sub.add_parser("edit", help="Edit a deck in $EDITOR, then present")
+    p.add_argument("deck", help="Path to the markdown deck file")
+
+    p = sub.add_parser("export", help="Export a deterministic asciicast v2 recording")
+    p.add_argument("deck", help="Path to the markdown deck file")
+    p.add_argument("-o", "--output", required=True, help="Output .cast file")
+    p.add_argument("--size", default="80x24", help="Virtual terminal size WxH (default 80x24)")
+    p.add_argument("--fps", type=int, default=30, help="Frame rate (default 30)")
+    p.add_argument("--hold", default="5s", help="Per-slide hold time (default 5s)")
+
+    p = sub.add_parser("play", help="Replay an exported .cast recording")
+    p.add_argument("cast", help="Path to the .cast file")
+
+    style_sub = sub.add_parser("style", help="Manage style templates").add_subparsers(
+        dest="style_command", required=True
+    )
+    style_sub.add_parser("list", help="List available styles")
+    p = style_sub.add_parser("show", help="Show a style's resolved contents")
+    p.add_argument("name", help="Style name or path")
+    p = style_sub.add_parser("new", help="Create a new style from a base")
+    p.add_argument("name", help="New style name")
+    p.add_argument("--from", dest="base", default="default", help="Base style to copy")
+
+    diag = sub.add_parser("diag", help="Diagnostics: terminal capabilities, diagram plugins")
+    diag.add_argument("what", nargs="?", default="terminal", choices=["terminal", "diagrams"])
+
+    p = sub.add_parser("lint", help="Check a deck for errors and warnings")
+    p.add_argument("deck", help="Path to the markdown deck file")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    print(f"tpres {args.command}: not implemented yet (see docs/PLAN.md)", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,167 @@
+# tpres Build Plan — Progress Tracker
+
+**This file is the single source of truth for build progress.**
+
+Rules (see `.claude/agents/` for role definitions):
+- **Orchestrator** (main session): owns `Status:` lines and all commits
+  (`M<n>: <summary>` + Co-Authored-By trailer). Picks the next milestone whose
+  dependencies are `done`.
+- **Implementer** agent: implements ONE milestone; checks off its own item boxes;
+  runs `pytest -q` + `ruff check` until green; never touches other milestones.
+- **Verifier** agent: fresh context; runs the suite + `tests/acceptance/M<n>*`
+  scripts; spot-checks claimed features against code; writes
+  `docs/verify/M<n>.md` with PASS/FAIL per item and an overall verdict.
+- **Gate**: orchestrator advances only on verifier PASS; FAIL → fix-loop with the
+  verifier report appended (max 2 retries, then surface to owner).
+
+Status legend: `pending | implementing | verifying | done | blocked(<reason>)`
+
+Dependency chain: M0→M1→{M2,M3}; M3→{M4,M5,M6,M8}; M5→M7; M1→M9; M10 last.
+M5/M6/M7 are parallelizable where noted.
+
+---
+
+## M0 — Foundations — Status: done
+
+- [x] `git init` in tpres/; `tpres/` added to playground `.gitignore` (FR: infra)
+- [x] `pyproject.toml`: py≥3.11, console script `tpres`, core deps pinned
+      (pillow 13.0.0, pyfiglet 1.0.4, terminaltexteffects 0.15.0) (NFR-01)
+- [x] `.venv` on python3.11; pytest + ruff wired and green
+- [x] Package skeleton (`src/tpres/{deck,style,canvas,gfx,render,anim,present,diagrams,record}`)
+      + CLI stubs for all subcommands (FR-CLI-01)
+- [x] TTE manual-drive verified: `frame_rate=0` + `ignore_terminal_dimensions=True`
+      yields string frames on py3.11 (ARCH §1)
+- [x] `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/PLAN.md` written
+- [x] Acceptance: `tpres --version` runs; `pytest` green; `ruff check` clean
+- [ ] **Owner review gate: REQUIREMENTS.md §7 decisions confirmed** ← blocking M1
+
+## M1 — Parser + canvas + static presentation — Status: pending  (size: L)
+
+- [ ] Deck model: `Deck`, `Slide`, `Element` (text/code/image/diagram/figlet),
+      `Transition`, `AnimSpec`, `Notes` (FR-PARSE-01..03)
+- [ ] Markdown parser: `---` splitting, frontmatter, block parsing
+      (headings/paragraphs/lists/code/inline images) (FR-PARSE-01,07,11)
+- [ ] Directive grammar `<!-- tpres ... -->`: parse + validate, warnings not errors
+      (FR-PARSE-04,05,09)
+- [ ] Parse errors: `file:line:col` + placeholder slide, never a traceback
+      (FR-PARSE-10)
+- [ ] `Canvas`: cells, `blit_text`, `fill`, `render()`, `diff()` batched single write
+      (FR-RENDER-01,02,06,07)
+- [ ] Layout engine + text/heading/code rendering; alt-screen + cursor hide +
+      crash-safe restore (FR-RENDER-09,10)
+- [ ] Input: termios raw mode + VT key decoder; keymap data table; session loop with
+      next/prev/Home/End/jump/B/W/Esc/Q (FR-NAV-01..03)
+- [ ] Status bar: `slide i/N`, title, style name (FR-NAV-04)
+- [ ] `examples/basic.md` presents end-to-end
+- [ ] Tests: parser/directive unit tests; golden-frame canvas-diff tests;
+      `tests/acceptance/M1_*` synthetic-key script driving the session state machine
+- Acceptance: present examples/basic.md in iTerm2/WezTerm/Kitty/Ghostty; pytest +
+  ruff green; acceptance script exits 0
+
+## M2 — Style system — Status: pending  (size: M)
+
+- [ ] `Style` dataclass + TOML loader: search order, `extends` recursion, deep-merge,
+      strict validation errors (FR-STYLE-01..03,06)
+- [ ] Builtins: `default`, `dark-lead`, `tech` (FR-STYLE-04)
+- [ ] `tpres style list|show|new` CLI (FR-STYLE-05)
+- [ ] Style-driven palette/margins/transition defaults wired into renderer;
+      frontmatter `style:` + CLI `--style` selection (FR-STYLE-07)
+- [ ] Tests: merge/extends unit tests; golden render changes with style; bad key error
+- Acceptance: `tpres style new` scaffolds; golden test proves style effect
+
+## M3 — Animation timeline + transitions — Status: pending  (size: L)
+
+- [ ] `Timeline`/easing/drift-free scheduler ≥30 fps (FR-ANIM-01)
+- [ ] Transitions: cut/fade/wipe/slide-left/black/white; style default; per-slide
+      override (FR-ANIM-02)
+- [ ] Per-element `anim:` fragments with delay/dur (fade-in, slide-in, typewriter)
+      (FR-ANIM-03)
+- [ ] `FrameSink` split: TerminalSink live + headless sink (FR-RECORD-06 groundwork)
+- [ ] 30 fps stress test: worst-case frame diff ≤100 ms at 80×24 (NFR-03)
+- [ ] Tests: golden frame sequences for each transition; perf assertion
+- Acceptance: golden transitions match; stress test passes
+
+## M4 — Magic Move — Status: pending  (size: L)
+
+- [ ] Element identity resolution: explicit id > content-hash fallback, greedy 1:1,
+      lint warning on ambiguity (FR-ANIM-04)
+- [ ] Morph tweening: rect interpolation cubic ease-in-out; text cross-fade; image box
+      tween; RGB lerp (FR-ANIM-04)
+- [ ] `transition=morph` wiring; style-gated auto-morph default off (FR-ANIM-05)
+- [ ] Tests: matcher unit tests (explicit > hash > fade); golden morph frames
+- Acceptance: two-slide shared-id deck animates position; goldens match
+
+## M5 — Images + graphics protocols — Status: pending  (size: L)
+
+- [ ] Pillow decode/scale pipeline; `RasterImage` (FR-RENDER-05)
+- [ ] Encoders: iterm2, kitty, sixel + half-block truecolor rasterizer
+      (FR-RENDER-03)
+- [ ] Capability detection: TERM_PROGRAM heuristics, `TPRES_GFX` override, tmux
+      passthrough wrap (FR-RENDER-04, NFR-04)
+- [ ] `tpres diag terminal` (FR-CLI-03)
+- [ ] Directive-driven sizing/positioning (`w= h= fit=`); centered clamp default
+      (FR-RENDER-05)
+- [ ] Image animations: fade/box tween integration with M3/M4 timelines
+- [ ] Tests: payload-framing unit tests per encoder; forced-protocol acceptance runs
+- Acceptance: same deck renders acceptably under all four forced protocols on the
+  starred terminals; clean degradation when a protocol is absent
+
+## M6 — TTE integration — Status: pending  (size: M)  (parallel with M5 after M3)
+
+- [ ] `anim/tte.py` adapter: manual drive, region blit, failure→fade degradation
+      (FR-ANIM-06)
+- [ ] `tte:<name>` transitions + entrance effects; TTE+morph composition
+- [ ] Tests: golden frames for `transition=tte:matrix`; neighbor-compositing test
+- Acceptance: goldens match; TTE failure path degrades without crash
+
+## M7 — Diagram plugins — Status: pending  (size: M)  (needs M5 raster pipeline)
+
+- [ ] Plugin API + `RenderRequest` contract (pixels only) (FR-DIAGRAM-01)
+- [ ] Registry: builtins + entry points + local dirs (FR-DIAGRAM-02)
+- [ ] Cache under `~/.cache/tpres/diagrams/` (FR-DIAGRAM-03)
+- [ ] Reference plugins: d2, mermaid, latex/math, chemistry — runtime-detected binaries
+      (FR-DIAGRAM-04)
+- [ ] Placeholder-on-missing-binary; capability negotiation owns format choice
+      (FR-DIAGRAM-05,07)
+- [ ] `tpres diag diagrams` (FR-DIAGRAM-06)
+- [ ] Tests: fake in-process plugin round-trips cache; unknown fence → placeholder
+- Acceptance: `tpres diag diagrams` output correct; cache hit skips re-render
+
+## M8 — Recording/export — Status: pending  (size: M)
+
+- [ ] `CastSink`: asciicast v2 NDJSON writer, owns JSON escaping (FR-RECORD-03)
+- [ ] `tpres export` headless deterministic run: `--size/--fps/--hold` (FR-RECORD-02)
+- [ ] `tpres play` + `record/replay.py` virtual-terminal diff harness (FR-RECORD-04,05)
+- [ ] `asciinema rec` compatibility check of interactive mode (FR-RECORD-01)
+- [ ] Tests: escaping fuzz; export→play round-trip reproduces frames
+- Acceptance: round-trip test green; fuzz test green
+
+## M9 — Authoring workflow — Status: pending  (size: M)  (needs M1)
+
+- [ ] Includes/globs with cycle detection (FR-PARSE-06)
+- [ ] `tpres edit`: `$EDITOR` loop, error display, `$TPRES_SLIDE` targeting
+      (FR-EDIT-01..03)
+- [ ] `tpres present --watch` debounced reload preserving slide (FR-EDIT-04)
+- [ ] `tpres lint`: all FR-EDIT-05 checks
+- [ ] Examples gallery exercising every feature
+- [ ] Tests: chained multi-file deck presents; fake-EDITOR acceptance script
+- Acceptance: edit-reload loop works with a script standing in for $EDITOR
+
+## M10 — Polish & packaging — Status: pending  (size: M)
+
+- [ ] Overlays: help (F1/?), slide list (Ctrl+S), jump dialog, notes (Ctrl+N, stretch)
+      (FR-NAV-01)
+- [ ] Ink: laser/pen/arrow/eraser as stroke-data layers surviving transitions/resizes
+      (FR-ANIM-07)
+- [ ] pipx-installable wheel; README; version tag; docs walkthrough script
+      (NFR-02)
+- [ ] Manual acceptance matrix run on all four starred terminals
+- Acceptance: `pipx install .` smoke test; all acceptance suites green; walkthrough
+  documented
+
+---
+
+## Verification artifacts
+
+- `docs/verify/M<n>.md` — one per milestone, written by verifier agents.
+- `tests/acceptance/M<n>_*` — executable per-milestone acceptance checks.

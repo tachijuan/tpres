@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tpres"
+version = "0.1.0"
+description = "TUI-driven presentation engine: markdown in, PowerPoint-style terminal presentations out"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "pillow>=10",
+    "pyfiglet>=1.0",
+    "terminaltexteffects>=0.15,<0.16",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+tpres = "tpres.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tpres"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
