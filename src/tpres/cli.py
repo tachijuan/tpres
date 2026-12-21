@@ -1,9 +1,9 @@
 """tpres command-line interface.
 
 Live: `present` (M1), `style list|show|new` (M2, FR-STYLE-05),
-`diag terminal` (M5, FR-CLI-03), and `diag diagrams` (M7, FR-DIAGRAM-06).
-Remaining subcommands are stubbed until their milestone lands (see
-docs/PLAN.md): edit (M9), export/play (M8), lint (M9).
+`diag terminal` (M5, FR-CLI-03), `diag diagrams` (M7, FR-DIAGRAM-06), and
+`export`/`play` (M8, FR-RECORD-02/-04). Remaining subcommands are stubbed
+until their milestone lands (see docs/PLAN.md): edit (M9), lint (M9).
 
 Exit codes (FR-CLI-02): 0 success; 1 runtime error (deck/style/terminal);
 2 usage error (argparse default).
@@ -37,7 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", required=True, help="Output .cast file")
     p.add_argument("--size", default="80x24", help="Virtual terminal size WxH (default 80x24)")
     p.add_argument("--fps", type=int, default=30, help="Frame rate (default 30)")
-    p.add_argument("--hold", default="5s", help="Per-slide hold time (default 5s)")
+    p.add_argument("--hold", default="5s", help="Per-slide hold: 5s or 500ms (default 5s)")
+    p.add_argument("--style", help="Style template name or path (overrides the deck frontmatter)")
 
     p = sub.add_parser("play", help="Replay an exported .cast recording")
     p.add_argument("cast", help="Path to the .cast file")
@@ -92,6 +93,85 @@ def cmd_present(args: argparse.Namespace) -> int:
         print(f"tpres: terminal error: {exc}", file=sys.stderr)
         return 1
     return 1 if had_errors else 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """Deterministic headless export to asciicast v2 (FR-RECORD-02, FR-CLI-01).
+
+    Usage errors (bad ``--size``/``--fps``/``--hold``) exit 2; runtime errors
+    (unreadable deck, unknown style, unwritable output) exit 1. A deck with
+    parse errors still exports (placeholder slides, FR-PARSE-10) and then
+    exits 1, matching ``present`` (FR-CLI-02).
+    """
+    from pathlib import Path
+
+    from tpres.deck.parser import parse_deck
+    from tpres.record.export import export_deck, parse_fps, parse_hold, parse_size
+    from tpres.style.model import StyleError
+
+    try:
+        width, height = parse_size(args.size)
+        fps = parse_fps(args.fps)
+        hold_s = parse_hold(args.hold)
+    except ValueError as exc:
+        print(f"tpres: {exc}", file=sys.stderr)
+        return 2  # usage error (FR-CLI-02)
+
+    deck = parse_deck(args.deck)
+    for diagnostic in deck.diagnostics:
+        print(f"tpres: {diagnostic}", file=sys.stderr)
+    if not deck.slides:
+        print(f"tpres: deck has no slides: {args.deck}", file=sys.stderr)
+        return 1
+    style_name = args.style or deck.style or "default"
+    try:
+        result = export_deck(
+            deck,
+            Path(args.output),
+            width=width,
+            height=height,
+            fps=fps,
+            hold_s=hold_s,
+            style_name=style_name,
+        )
+    except StyleError as exc:
+        print(f"tpres: style error: {exc}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as exc:
+        print(f"tpres: export error: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"tpres: exported {result.frames} frames to {result.output} "
+        f"({result.width}x{result.height}, {result.duration_s:.1f}s)"
+    )
+    return 1 if deck.errors else 0
+
+
+def cmd_play(args: argparse.Namespace) -> int:
+    """Replay a ``.cast`` recording in the current terminal (FR-RECORD-04).
+
+    The recording's own escape sequences are written to stdout at their
+    recorded timestamps, wrapped in alt-screen + crash-safe restore like a
+    live run (FR-RENDER-10, NFR-06).
+    """
+    from tpres.present.session import _stdout_writer
+    from tpres.record.replay import CastError, alt_screen_off, alt_screen_on, play_cast
+
+    write = _stdout_writer()
+    try:
+        write(alt_screen_on())
+        play_cast(args.cast, write)
+    except KeyboardInterrupt:
+        pass  # Ctrl+C ends the review; the finally below restores the terminal
+    except (OSError, CastError, ValueError) as exc:
+        print(f"tpres: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        try:
+            write(alt_screen_off())
+        except OSError:
+            pass
+    return 0
 
 
 def cmd_diag(args: argparse.Namespace) -> int:
@@ -161,6 +241,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "present":
         return cmd_present(args)
+    if args.command == "export":
+        return cmd_export(args)
+    if args.command == "play":
+        return cmd_play(args)
     if args.command == "style":
         return cmd_style(args)
     if args.command == "diag":

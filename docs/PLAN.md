@@ -177,16 +177,33 @@ M5/M6/M7 are parallelizable where noted.
 - Acceptance: `tpres diag diagrams` output correct; cache hit skips re-render
   (`tests/acceptance/M7_diagrams.py` green headlessly)
 
-## M8 — Recording/export — Status: implementing  (size: M)
+## M8 — Recording/export — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M8.md)
 
-- [ ] `CastSink`: asciicast v2 NDJSON writer, owns JSON escaping (FR-RECORD-03)
-- [ ] `tpres export` headless deterministic run: `--size/--fps/--hold` (FR-RECORD-02)
-- [ ] `tpres play` + `record/replay.py` virtual-terminal diff harness (FR-RECORD-04,05)
-- [ ] `asciinema rec` compatibility check of interactive mode (FR-RECORD-01)
-- [ ] Tests: escaping fuzz; export→play round-trip reproduces frames
+- [x] `CastSink`: asciicast v2 NDJSON writer, owns JSON escaping (FR-RECORD-03)
+      — `src/tpres/record/cast.py` (`CastSink` implements `FrameSink`; v2 header
+      + `{"t","type":"o","data"}` events; the writer owns all escaping via
+      `json.dumps` ensure_ascii, fuzz-tested)
+- [x] `tpres export` headless deterministic run: `--size/--fps/--hold` (FR-RECORD-02)
+      — `src/tpres/record/export.py` (`export_deck` drives the same `Session` +
+      `Renderer` into a `CastSink` on a virtual clock — NFR-05 determinism;
+      `cli.cmd_export` with `--size/--fps/--hold/--style`, exit codes FR-CLI-02)
+- [x] `tpres play` + `record/replay.py` virtual-terminal diff harness (FR-RECORD-04,05)
+      — `src/tpres/record/replay.py` (`read_cast`/`parse_cast`, `play_cast` for
+      `cli.cmd_play`, `VirtualTerminal` VT parser + `replay_snapshots`/
+      `replay_terminal`/`diff_against` cell+SGR regression gate)
+- [x] `asciinema rec` compatibility check of interactive mode (FR-RECORD-01)
+      — interactive mode already writes plain escapes through `TerminalSink`;
+      `tests/acceptance/M8_record.py` drives `present` on a PTY, verifies the
+      captured stream is plain escapes that replay to real slides, and runs a
+      live `asciinema rec` when the binary is present (runtime-detected, NFR-07)
+- [x] Tests: escaping fuzz; export→play round-trip reproduces frames
+      — `tests/unit/test_cast_fuzz.py` (escaping fuzz), `test_cast_sink.py`,
+      `test_replay.py`, `test_export.py` (export→replay→diff round-trip),
+      `test_cli_record.py`
 - Acceptance: round-trip test green; fuzz test green
+  (`tests/acceptance/M8_record.py` green headlessly)
 
-## M9 — Authoring workflow — Status: pending  (size: M)  (needs M1)
+## M9 — Authoring workflow — Status: implementing  (size: M)
 
 - [ ] Includes/globs with cycle detection (FR-PARSE-06)
 - [ ] `tpres edit`: `$EDITOR` loop, error display, `$TPRES_SLIDE` targeting

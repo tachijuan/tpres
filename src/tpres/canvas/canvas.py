@@ -70,6 +70,11 @@ class Canvas:
     def height(self) -> int:
         return self._height
 
+    @property
+    def truecolor(self) -> bool:
+        """Whether this canvas serializes SGR colors as 24-bit (FR-RENDER-02)."""
+        return self._truecolor
+
     def _index(self, x: int, y: int) -> int:
         return y * self._width + x
 
