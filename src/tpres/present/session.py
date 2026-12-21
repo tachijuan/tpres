@@ -21,6 +21,13 @@ it — FR-RECORD-06 groundwork).
 Terminal entry/exit (FR-RENDER-10): alt-screen on, real cursor hidden, own
 pointer drawn; full restore on exit *including crash* via atexit + signal
 handlers.
+
+M10 polish (FR-NAV-01, FR-ANIM-07): modal overlays (help F1/?, slide list
+Ctrl+S, speaker notes Ctrl+N — :mod:`tpres.present.overlays`), the digit-buffer
+jump prompt in the status bar, and the ink annotation layer
+(:mod:`tpres.present.ink`: laser/pen/arrow/eraser driven by SGR mouse
+reports, stored as cell-space stroke data re-drawn every frame so it survives
+transitions, morphs, and resizes).
 """
 
 from __future__ import annotations
@@ -46,12 +53,32 @@ from tpres.anim.tte import (
     tte_transition_frame,
 )
 from tpres.canvas.canvas import Canvas, Rect
-from tpres.canvas.cell import RGB, Cell, TextStyle
-from tpres.deck.model import Deck, Slide, Transition
+from tpres.canvas.cell import RGB, Attrs, Cell, TextStyle
+from tpres.deck.model import Deck, ElementKind, Slide, Transition
 from tpres.gfx.detect import GfxSupport, detect_gfx
 from tpres.gfx.protocol import FrameEncoder, Renderer, get_protocol
-from tpres.present.input import KeyDecoder, RawInput
+from tpres.present.ink import InkLayer
+from tpres.present.input import (
+    MOUSE_OFF,
+    MOUSE_ON,
+    KeyDecoder,
+    KeyEvent,
+    MouseEvent,
+    RawInput,
+)
 from tpres.present.keymap import action_for_key
+from tpres.present.overlays import (
+    OVERLAY_HELP,
+    OVERLAY_NOTES,
+    OVERLAY_SLIDES,
+    SlideListEntry,
+    SlideListState,
+    draw_help,
+    draw_notes,
+    draw_slide_list,
+    pointer_color,
+    slide_list_geometry,
+)
 from tpres.present.watch import DeckWatcher, reload_preserving_slide
 from tpres.record.sink import FrameSink, TerminalSink
 from tpres.render.slide import RenderOptions, SlideRenderer
@@ -115,20 +142,22 @@ class _TteState:
     start_ms: float
 
 
-ALT_SCREEN_ON = "\x1b[?1049h\x1b[?25l"  # alt screen + hide real cursor
-ALT_SCREEN_OFF = "\x1b[0m\x1b[?25h\x1b[?1049l"  # SGR reset + show cursor + leave
+# Alt screen + hide real cursor + mouse reporting on entry (M10 ink needs
+# motion events, FR-ANIM-07); full restore — SGR, cursor, mouse modes, alt
+# screen — on exit *including crash* (FR-RENDER-10, NFR-06).
+ALT_SCREEN_ON = "\x1b[?1049h\x1b[?25l" + MOUSE_ON  # alt screen + cursor + mouse
+ALT_SCREEN_OFF = "\x1b[0m\x1b[?25h\x1b[?1049l" + MOUSE_OFF  # SGR + cursor + mouse + leave
 
-# Keys that are not yet wired to behavior (later milestones) report politely.
-_LATER_MILESTONE = {
-    "laser": "M10",
-    "pen": "M10",
-    "arrow": "M10",
-    "eraser": "M10",
-    "erase-ink": "M10",
-    "help": "M10",
-    "slide-list": "M10",
-    "notes": "M10",
+# Action → overlay name (FR-NAV-01: help F1/?, slide list Ctrl+S, notes Ctrl+N).
+_OVERLAY_FOR_ACTION = {
+    "help": OVERLAY_HELP,
+    "slide-list": OVERLAY_SLIDES,
+    "notes": OVERLAY_NOTES,
 }
+
+# Keys that are not yet wired to behavior report politely. M10 wired every
+# FR-NAV action; the table is kept as the extension point for future ones.
+_LATER_MILESTONE: dict[str, str] = {}
 
 
 @dataclass
@@ -168,6 +197,13 @@ class Session:
     white: bool = False
     pointer_hidden: bool = False
     digits: str = ""
+    # M10 (FR-ANIM-07): the ink annotation layer — cell-space stroke data
+    # re-drawn from data on every frame, surviving transitions and resizes.
+    ink: InkLayer = field(init=False, repr=False)
+    # M10 (FR-NAV-01): modal overlay state — one of None/OVERLAYS plus the
+    # slide-list selection state when the slide-list overlay is open.
+    _open_overlay: str | None = field(default=None, init=False)
+    _slide_list: SlideListState | None = field(default=None, init=False, repr=False)
     _pending_exit: bool = False
     _message: str = ""
     _decoder: KeyDecoder = field(default_factory=KeyDecoder)
@@ -188,6 +224,7 @@ class Session:
         if self.gfx is None:
             self.gfx = detect_gfx(size=(self.width, self.height))
         self.style = load_style(self.style_name)
+        self.ink = InkLayer.from_style(self.style)
         self._tte_adapter = self.tte if self.tte is not None else TteAdapter()
         self._renderer = SlideRenderer(
             self.width,
@@ -290,14 +327,52 @@ class Session:
         return self._overlay(self._slide_canvas(self._fragment_reveals(now)))
 
     def _overlay(self, canvas: Canvas) -> Canvas:
-        """Layer status messages and B/W screens over a slide canvas."""
+        """Layer ink, overlays, status messages, and B/W screens over a canvas.
+
+        Z-order (ARCH §1): slide content → ink → overlays → messages → B/W.
+        Ink is re-drawn **from stroke data on every frame** — including
+        transition, morph, and TTE frames — so annotations survive slide
+        changes and resizes (FR-ANIM-07). tpres's own pointer (FR-RENDER-10)
+        tracks the mouse and hides with ``Ctrl+H``.
+        """
+        now = self._now_ms()
+        if not self.pointer_hidden and self.ink.pointer is not None:
+            self.ink.draw_pointer(canvas, pointer_color(self.style))
+        # Ink draws over the pointer marker: the laser's glowing head dot
+        # *is* the pointer while the laser tool is active (FR-ANIM-07).
+        self.ink.draw(canvas, now)
+        if self._open_overlay == OVERLAY_HELP:
+            draw_help(canvas, self.style)
+        elif self._open_overlay == OVERLAY_SLIDES and self._slide_list:
+            draw_slide_list(canvas, self._slide_list, self.style)
+        elif self._open_overlay == OVERLAY_NOTES:
+            notes = self.slide.notes.text if self.slide.notes else ""
+            draw_notes(canvas, notes, self.style)
         if self._message:
             self._draw_message(canvas)
+        if self.digits:
+            self._draw_jump_prompt(canvas)
         if self.black:
             self._draw_screen(canvas, (0, 0, 0), " ")
         elif self.white:
             self._draw_screen(canvas, (255, 255, 255), " ")
         return canvas
+
+    def _draw_jump_prompt(self, canvas: Canvas) -> None:
+        """Show the digit buffer in the status bar (FR-NAV: jump to slide N).
+
+        The ``<digits>`` buffer is visible while typing, just left of the
+        style segment; ``Enter`` confirms, any other key cancels.
+        """
+        prompt = f" → {self.digits}_"
+        style_part_w = len(f" {self.style_name} ")
+        x = max(canvas.width - style_part_w - len(prompt) - 1, 0)
+        style = TextStyle(
+            fg=self.style.palette.status_fg,
+            bg=self.style.palette.status_bg,
+            attrs=Attrs.BOLD,
+        )
+        canvas.blit_text(prompt[: max(canvas.width - x, 0)], x, canvas.height - 1, style)
 
     def _slide_canvas(self, reveals: dict[int, float]) -> Canvas:
         """Render the current slide with fragment entrance progress."""
@@ -486,6 +561,10 @@ class Session:
             end = self._frag_revealed_at[order] + self._fragment_dur_ms(order)
             if end > now:
                 candidates.append(end)
+        laser_end = self.ink.laser_deadline(now)
+        if laser_end is not None:
+            # Keep rendering while a laser glow fades (FR-ANIM-07).
+            candidates.append(laser_end)
         future = [value for value in candidates if value > now]
         return min(future) - now if future else None
 
@@ -508,19 +587,58 @@ class Session:
     # -- input -------------------------------------------------------------
 
     def feed_bytes(self, data: bytes) -> bool:
-        """Feed raw terminal bytes; ``False`` ends the session."""
+        """Feed raw terminal bytes; ``False`` ends the session.
+
+        Mouse reports (SGR 1006, M10) drive the ink layer (FR-ANIM-07);
+        every other event goes through the keymap dispatch.
+        """
+        return not self._apply_events(self._decoder.feed(data))
+
+    def _apply_events(self, events: list[KeyEvent]) -> bool:
+        """Apply decoded events; True when the session should end.
+
+        Shared by :meth:`feed_bytes` (tests/CI) and the live run loop, so
+        mouse ink behaves identically in both (FR-ANIM-07, FR-NAV-01).
+        """
         ended = False
-        for event in self._decoder.feed(data):
+        for event in events:
+            if event.mouse is not None:
+                self._handle_mouse(event.mouse)
+                continue
             ended = self._dispatch(event.name) or ended
-        return not ended
+        return ended
 
     def feed_key(self, name: str) -> bool:
         """Feed one canonical key name; ``False`` ends the session."""
         return not self._dispatch(name)
 
+    def _handle_mouse(self, event: MouseEvent) -> None:
+        """Apply one decoded mouse report to the ink layer (FR-ANIM-07).
+
+        Coordinates convert from 1-based terminal cells to canvas space and
+        clamp to the canvas; wheel reports (buttons 3/4) draw nothing.
+        """
+        if event.button in (3, 4):
+            return
+        x = min(max(event.x - 1, 0), max(self.width - 1, 0))
+        y = min(max(event.y - 1, 0), max(self.height - 1, 0))
+        now = self._now_ms()
+        if not event.press:
+            self.ink.pointer_release(x, y, now)
+        elif event.motion or event.button != 0:
+            # Motion report (hover under 1003, or a drag): the ink layer
+            # decides whether this extends a stroke, erases, or leaves a
+            # laser trail point.
+            self.ink.pointer_move(x, y, now)
+        else:
+            self.ink.pointer_press(x, y, now)
+
     def _dispatch(self, name: str) -> bool:
         """Apply one key; returns True when the session should end."""
         self._message = ""
+        if self._open_overlay is not None:
+            # A modal overlay consumes input (FR-NAV-01: Esc dismisses).
+            return self._overlay_key(name)
         # Digit buffer (FR-NAV-01: <digits> then Enter jumps to slide N).
         if name.isdigit():
             if len(self.digits) < 4:
@@ -536,6 +654,117 @@ class Session:
         if action is None:
             return False
         return self._do_action(action)
+
+    # -- overlays (FR-NAV-01: help, slide list, notes) -----------------------
+
+    @property
+    def overlay(self) -> str | None:
+        """The open modal overlay name, or None (``help``/``slides``/``notes``)."""
+        return self._open_overlay
+
+    def _toggle_overlay(self, name: str) -> None:
+        """Open *name*, or close it when it is already open."""
+        if self._open_overlay == name:
+            self._close_overlay()
+            return
+        self._close_overlay()
+        self._open_overlay = name
+        if name == OVERLAY_SLIDES:
+            self._open_slide_list()
+
+    def _close_overlay(self) -> None:
+        self._open_overlay = None
+        self._slide_list = None
+
+    def _open_slide_list(self) -> None:
+        """Build the slide-list state: visible slides, pre-rendered minis.
+
+        ``skip`` slides are excluded (FR-NAV-03) but remain reachable by
+        number jump. Mini renders happen once, here — the overlay then costs
+        only blits per frame.
+        """
+        entries: list[SlideListEntry] = []
+        for index, slide in enumerate(self.deck.slides):
+            if slide.skip:
+                continue
+            entries.append(
+                SlideListEntry(
+                    index=index,
+                    title=_slide_title(slide, index),
+                    mini=self._render_mini(index),
+                )
+            )
+        state = SlideListState(entries=entries)
+        state.jump_to_slide(self.index)
+        self._slide_list = state
+
+    def _render_mini(self, index: int) -> Canvas | None:
+        """A small static render of one slide for the slide-list overlay."""
+        from tpres.present.overlays import MINI_H, MINI_W
+
+        try:
+            renderer = SlideRenderer(
+                MINI_W,
+                MINI_H,
+                RenderOptions(status_bar=False),
+                style=self.style,
+                protocol=self.gfx.protocol if self.gfx else "halfblock",
+                truecolor=self.gfx.truecolor if self.gfx else True,
+            )
+            return renderer.render(
+                self.deck, self.deck.slides[index], index, style_name=self.style_name
+            )
+        except Exception:  # a mini render must never break the overlay (NFR-07)
+            _LOG.warning("slide-list: mini render failed for slide %d", index + 1)
+            return None
+
+    def _overlay_key(self, name: str) -> bool:
+        """Key routing while a modal overlay is open (FR-NAV-01).
+
+        ``Esc`` always dismisses (and does *not* end the presentation); the
+        slide list additionally navigates with arrows/PgUp/PgDn/Home/End and
+        jumps with ``Enter``. Any other key is consumed.
+        """
+        overlay = self._open_overlay
+        if overlay == OVERLAY_HELP:
+            if name in ("esc", "f1", "?"):
+                self._close_overlay()
+            return False
+        if overlay == OVERLAY_NOTES:
+            if name in ("esc", "ctrl+n"):
+                self._close_overlay()
+            return False
+        if overlay == OVERLAY_SLIDES:
+            self._slide_list_key(name)
+        return False
+
+    def _slide_list_key(self, name: str) -> None:
+        state = self._slide_list
+        if state is None:
+            self._close_overlay()
+            return
+        if name in ("esc", "ctrl+s"):
+            self._close_overlay()
+            return
+        cols, rows = slide_list_geometry(self.width, self.height)
+        page = cols * rows
+        if name in ("up", "left"):
+            state.move(-1)
+        elif name in ("down", "right"):
+            state.move(+1)
+        elif name == "pgup":
+            state.move(-page)
+        elif name == "pgdn":
+            state.move(+page)
+        elif name == "home":
+            state.pos = 0
+        elif name == "end":
+            state.pos = max(len(state.entries) - 1, 0)
+        elif name == "enter":
+            entry = state.selected
+            self._close_overlay()
+            if entry is not None:
+                self._goto(entry.index)
 
     def _jump_to(self, number: int) -> None:
         """Jump to deck index (skipped slides remain reachable, FR-NAV-03)."""
@@ -602,6 +831,17 @@ class Session:
             return True
         elif action == "pointer":
             self.pointer_hidden = not self.pointer_hidden
+        elif action in _OVERLAY_FOR_ACTION:
+            # FR-NAV-01: F1/? help, Ctrl+S slide list, Ctrl+N speaker notes.
+            self._toggle_overlay(_OVERLAY_FOR_ACTION[action])
+        elif action in ("laser", "pen", "arrow", "eraser"):
+            # FR-NAV-01 + FR-ANIM-07: select/deselect the ink tool.
+            tool = self.ink.toggle_tool(action)
+            self._message = f"{action} {'on' if tool else 'off'}"
+        elif action == "erase-ink":
+            # FR-NAV-01: E erases all ink.
+            self.ink.clear()
+            self._message = "ink erased"
         elif action in _LATER_MILESTONE:
             self._message = f"{action} arrives in {_LATER_MILESTONE[action]}"
         return False
@@ -618,6 +858,7 @@ class Session:
         renders fresh.
         """
         prev_style = self.deck.style
+        old_size = (self.width, self.height)
         if deck.size is not None:
             self.width, self.height = deck.size
         if deck.style != prev_style and self.style_name == prev_style:
@@ -631,6 +872,7 @@ class Session:
             if candidate is not None:
                 self.style_name = deck.style
                 self.style = candidate
+                self.ink = InkLayer.from_style(candidate)
         self.deck = deck
         self.index = min(max(index, 0), max(len(deck.slides) - 1, 0))
         self.digits = ""
@@ -639,6 +881,11 @@ class Session:
         self._transition = None
         self._morph = None
         self._tte = None
+        self._close_overlay()
+        if (self.width, self.height) != old_size:
+            # FR-ANIM-07: ink survives resizes — rescale stroke geometry so
+            # annotations stay over the content they marked.
+            self.ink.resize(old_size[0], old_size[1], self.width, self.height)
         self._rebuild_renderer()
         if deck.slides:
             self._enter_slide(self.index, source=None)
@@ -722,14 +969,14 @@ class Session:
                     prev = canvas
                     data = raw.read(timeout=self._frame_wait_s())
                     if data:
-                        for event in self._decoder.feed(data):
-                            if self._dispatch(event.name):
-                                return
+                        # Keys and mouse reports share one dispatch path
+                        # (FR-ANIM-07 ink works identically live and in CI).
+                        if self._apply_events(self._decoder.feed(data)):
+                            return
                     elif self._decoder.pending == 1:
                         # A lone ESC followed by quiet is Esc, not Alt+nothing.
-                        for event in self._decoder.flush():
-                            if self._dispatch(event.name):
-                                return
+                        if self._apply_events(self._decoder.flush()):
+                            return
                     if watch is not None and watch.poll():
                         # FR-EDIT-04: debounced deck change — reload in place.
                         _LOG.info("watch: reloading %s", watch.path)
@@ -750,6 +997,17 @@ class Session:
         if wait_ms is None:
             return 0.05
         return max(0.0, min(wait_ms / 1000.0, 1.0 / DEFAULT_FPS))
+
+
+def _slide_title(slide: Slide, index: int) -> str:
+    """Display title for the slide-list overlay: heading, else first text."""
+    if slide.title:
+        return slide.title
+    for element in slide.elements:
+        if element.kind is ElementKind.TEXT and element.text.strip():
+            line = element.text.strip().splitlines()[0]
+            return line
+    return f"slide {index + 1}"
 
 
 def _stdout_writer() -> Callable[[bytes], None]:

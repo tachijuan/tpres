@@ -91,3 +91,50 @@ def test_utf8_multibyte_including_split_reads() -> None:
 def test_question_mark_is_help_key() -> None:
     decoder = KeyDecoder()
     assert names(*decoder.feed(b"?")) == ["?"]
+
+
+# -- SGR mouse reports (M10 ink, FR-ANIM-07) -----------------------------------
+
+
+def test_sgr_mouse_press_and_release() -> None:
+    decoder = KeyDecoder()
+    events = decoder.feed(b"\x1b[<0;10;5M")
+    assert len(events) == 1
+    mouse = events[0].mouse
+    assert events[0].name == "mouse"
+    assert mouse is not None
+    assert (mouse.button, mouse.x, mouse.y, mouse.press, mouse.motion) == (0, 10, 5, True, False)
+    release = decoder.feed(b"\x1b[<0;10;5m")[0].mouse
+    assert release is not None and release.press is False
+
+
+def test_sgr_mouse_motion_and_buttons() -> None:
+    decoder = KeyDecoder()
+    hover = decoder.feed(b"\x1b[<32;3;4M")[0].mouse  # motion bit, no button
+    assert hover is not None and hover.motion and hover.button == 0
+    drag = decoder.feed(b"\x1b[<34;3;4M")[0].mouse  # motion + right button
+    assert drag is not None and drag.motion and drag.button == 2
+
+
+def test_sgr_mouse_split_across_reads() -> None:
+    decoder = KeyDecoder()
+    assert decoder.feed(b"\x1b[<0;") == []
+    events = decoder.feed(b"12;7M")
+    assert len(events) == 1
+    mouse = events[0].mouse
+    assert mouse is not None and (mouse.x, mouse.y) == (12, 7) and mouse.press
+
+
+def test_malformed_sgr_mouse_falls_back_to_csi_event() -> None:
+    decoder = KeyDecoder()
+    events = decoder.feed(b"\x1b[<0;1M")  # only two fields: not a mouse report
+    assert len(events) == 1
+    assert events[0].mouse is None
+    assert events[0].name == "csi-<0;1M"
+
+
+def test_plain_csi_m_is_not_mouse() -> None:
+    decoder = KeyDecoder()
+    events = decoder.feed(b"\x1b[m")  # SGR reset, no "<" prefix
+    assert len(events) == 1
+    assert events[0].mouse is None

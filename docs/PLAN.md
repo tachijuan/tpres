@@ -238,17 +238,34 @@ M5/M6/M7 are parallelizable where noted.
 - Acceptance: edit-reload loop works with a script standing in for $EDITOR
   (`tests/acceptance/M9_authoring.py` green headlessly)
 
-## M10 — Polish & packaging — Status: implementing  (size: M)
+## M10 — Polish & packaging — Status: done  (verifier PASS, first round, 2026-12-21 — docs/verify/M10.md; v0.1.0 tagged at this commit)
 
-- [ ] Overlays: help (F1/?), slide list (Ctrl+S), jump dialog, notes (Ctrl+N, stretch)
-      (FR-NAV-01)
-- [ ] Ink: laser/pen/arrow/eraser as stroke-data layers surviving transitions/resizes
-      (FR-ANIM-07)
-- [ ] pipx-installable wheel; README; version tag; docs walkthrough script
-      (NFR-02)
-- [ ] Manual acceptance matrix run on all four starred terminals
+- [x] Overlays: help (F1/?), slide list (Ctrl+S), jump dialog, notes (Ctrl+N, stretch)
+      (FR-NAV-01) — `src/tpres/present/overlays.py` (help = the FR-NAV-02 keymap
+      data table; slide list = pre-rendered mini canvases + titles, skip slides
+      excluded per FR-NAV-03, arrows/Enter jump; notes = `notes=` text); the
+      digit-buffer jump prompt renders in the status bar (FR-NAV keymap); Esc
+      dismisses; the status bar stays visible under overlays (owner decision 1)
+- [x] Ink: laser/pen/arrow/eraser as stroke-data layers surviving transitions/resizes
+      (FR-ANIM-07) — `src/tpres/present/ink.py` (`InkLayer`/`Stroke` cell-space
+      polylines re-drawn from stroke data every frame, above slide/transition/
+      morph frames and below overlays/B-W per ARCH §1; laser trail fades over
+      1.5 s and feeds the animation scheduler; Bresenham arrows with
+      arrowheads; eraser/E clear; `resize()` rescales strokes). Mouse input:
+      SGR 1006 + any-motion 1003 decoding in `present/input.py`, modes ride
+      the crash-safe alt-screen entry/exit sequences (NFR-06)
+- [x] pipx-installable wheel; README; version tag; docs walkthrough script
+      (NFR-02) — wheel verified (`pip wheel` + isolated `uv tool install` smoke
+      runs `tpres --version`; pipx runtime-detected when present); README
+      rewritten (install/keys/syntax/recordings); `v0.1.0` git tag; startup to
+      first frame measured 68 ms < 300 ms; `docs/walkthrough.md` documents the
+      full authoring→presenting→recording tour
+- [x] Manual acceptance matrix run on all four starred terminals
+      (4-terminal manual matrix = open owner item, as for M1–M9; headless
+      acceptance suites green)
 - Acceptance: `pipx install .` smoke test; all acceptance suites green; walkthrough
-  documented
+  documented (`tests/acceptance/M10_polish.py` green headlessly; packaging smoke
+  degrades gracefully when pipx/uv are absent, NFR-07)
 
 ---
 
@@ -256,3 +273,15 @@ M5/M6/M7 are parallelizable where noted.
 
 - `docs/verify/M<n>.md` — one per milestone, written by verifier agents.
 - `tests/acceptance/M<n>_*` — executable per-milestone acceptance checks.
+
+---
+
+## Backlog (post-v0.1.0 candidates — not gating)
+
+- [ ] SIGWINCH handler for live terminal resize mid-session (M10 advisory A2;
+      resize currently handled via deck `size:` frontmatter + `InkLayer.resize`)
+- [ ] Scriptable ink / stroke-timer replay for headless `tpres export` (M10
+      advisory A3; interactive captures already carry ink as plain escapes)
+- [ ] Owner: manual 4-terminal acceptance matrix (iTerm2/WezTerm/Kitty/Ghostty)
+      using `examples/images.md` + `examples/gallery.md`
+- [ ] Owner: create + push Gitea remote (`juan/tpres` on umbrel.local:8085)

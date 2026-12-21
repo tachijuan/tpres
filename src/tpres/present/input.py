@@ -4,6 +4,12 @@ The decoder is pure and incremental: :meth:`KeyDecoder.feed` accepts arbitrary
 byte chunks (including sequences split across reads) and emits canonical key
 names. :meth:`KeyDecoder.flush` resolves a trailing bare ``ESC`` as ``esc``.
 :class:`RawInput` wraps termios raw mode for the live session loop.
+
+Mouse reporting (M10 ink, FR-ANIM-07) uses the SGR extended protocol
+(``CSI < b;x;y M/m``, mode 1006) with any-motion tracking (1003), decoded
+into :class:`MouseEvent` payloads on ``name == "mouse"`` key events.
+:data:`MOUSE_ON` / :data:`MOUSE_OFF` are the mode sequences the live session
+writes on terminal entry/exit.
 """
 
 from __future__ import annotations
@@ -17,11 +23,35 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class MouseEvent:
+    """One decoded mouse report (SGR extended mode, 1006).
+
+    Coordinates are 1-based terminal cells, matching the wire protocol; the
+    session converts to canvas space. ``press`` is False only for releases —
+    motion reports carry ``press=True`` with ``motion=True`` and the button
+    bits of the held buttons (0 when hovering, mode 1003).
+    """
+
+    button: int  # 0 left, 1 middle, 2 right, 3/4 wheel (SGR low bits)
+    x: int  # 1-based column
+    y: int  # 1-based row
+    press: bool
+    motion: bool
+
+
+@dataclass(frozen=True)
 class KeyEvent:
-    """A decoded key press."""
+    """A decoded key press (or mouse report; see :class:`MouseEvent`)."""
 
     name: str  # canonical keymap name: "n", "enter", "right", "ctrl+l", "1", ...
     text: str = ""  # printable character payload, when any
+    mouse: MouseEvent | None = None  # set when name == "mouse"
+
+
+# Mouse-reporting mode sequences for the live session (FR-ANIM-07): 1003
+# any-motion + 1006 SGR extended coordinates.
+MOUSE_ON = "\x1b[?1003h\x1b[?1006h"
+MOUSE_OFF = "\x1b[?1003l\x1b[?1006l"
 
 
 # CSI/SS3 sequences → canonical names.
@@ -171,6 +201,11 @@ class KeyDecoder:
             final = buf[end]
             if 0x40 <= final <= 0x7E:
                 params = bytes(buf[2:end]).decode("ascii", errors="replace")
+                if final in (0x4D, 0x6D) and params.startswith("<"):  # 'M' / 'm'
+                    # SGR extended mouse report (mode 1006, FR-ANIM-07).
+                    mouse = _parse_sgr_mouse(params[1:], press=final == 0x4D)  # 'M'
+                    if mouse is not None:
+                        return KeyEvent("mouse", mouse=mouse), end + 1
                 return self._classify_csi(params, chr(final)), end + 1
             if not (0x30 <= final <= 0x3F):
                 return (None, end + 1) if force else _INCOMPLETE
@@ -186,6 +221,28 @@ class KeyDecoder:
         if final in _CSI_MAP:
             return KeyEvent(_CSI_MAP[final])
         return KeyEvent(f"csi-{params}{final}")
+
+
+def _parse_sgr_mouse(body: str, press: bool) -> MouseEvent | None:
+    """Parse ``b;x;y`` of an SGR mouse report; None when malformed.
+
+    Button-code bits (SGR/1006): low 3 bits select the button (0 left,
+    1 middle, 2 right, 3/4 wheel), bit 5 marks motion reports.
+    """
+    parts = body.split(";")
+    if len(parts) != 3:
+        return None
+    try:
+        code, x, y = (int(part) for part in parts)
+    except ValueError:
+        return None
+    return MouseEvent(
+        button=code & 7,
+        x=x,
+        y=y,
+        press=press,
+        motion=bool(code & 32),
+    )
 
 
 class RawInput:
