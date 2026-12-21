@@ -56,7 +56,7 @@ Install to light up the slides above:
     brew install d2                      # D2 architecture diagrams
     npm i -g @mermaid-js/mermaid-cli     # mermaid
     brew install tectonic                # LaTeX math
-    brew install obabel                  # chemistry (Open Babel)
+    brew install open-babel              # chemistry (provides obabel)
 
 Missing backends render a placeholder naming the language and the
 missing binary — presentations never crash on a missing tool.

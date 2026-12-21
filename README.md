@@ -38,7 +38,7 @@ never a crash:
 | `d2` | [D2](https://d2lang.com) | `brew install d2` |
 | `mermaid` | mermaid-cli (`mmdc`) | `brew install node`, then `npm i -g @mermaid-js/mermaid-cli` |
 | `latex`, `math` | Tectonic (or `pdflatex` + poppler's `pdftoppm`) | `brew install tectonic` |
-| `chem`, `chemistry` | Open Babel (`obabel`) | `brew install obabel` |
+| `chem`, `chemistry` | Open Babel (provides `obabel`) | `brew install open-babel` |
 
 On Linux, use Homebrew, your distro's packages, or the direct binaries from
 each tool's website. Verify with `tpres diag diagrams`, then try
