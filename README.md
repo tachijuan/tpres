@@ -13,10 +13,50 @@ ink annotations, and asciinema-capturable playback.
 
 - Python ≥ 3.11
 - Any truecolor terminal emulator (iTerm2, WezTerm, Kitty, Ghostty, foot,
-  Windows Terminal, …). Works under tmux (passthrough is auto-wrapped).
-- Optional, runtime-detected external binaries — tpres degrades gracefully
-  without them: `d2`, `mmdc` (diagrams), `tectonic`/`pdflatex` (math),
-  `obabel` (chemistry), `asciinema` (recording checks), `figlet` fonts.
+  Windows Terminal, …). Under tmux, image payloads are auto-wrapped in
+  passthrough — your tmux needs `set -g allow-passthrough on` (tmux ≥ 3.3).
+- No graphics protocol? Images still render via the universal half-block
+  truecolor fallback; every feature works cell-only.
+
+## Dependencies
+
+**Core** — installed automatically with tpres (`pipx install .` or
+`pip install tpres`):
+
+| Package | Used for |
+|---|---|
+| `pillow` | image decode/scale (slide images, diagram output) |
+| `pyfiglet` | FIGlet title banners (`.flf` fonts) |
+| `terminaltexteffects` | TTE transitions and entrance effects |
+
+**Optional diagram backends** — detected at runtime; `tpres diag diagrams`
+reports availability. A missing backend renders a labeled placeholder box,
+never a crash:
+
+| Fence language | Tool | Install (macOS) |
+|---|---|---|
+| `d2` | [D2](https://d2lang.com) | `brew install d2` |
+| `mermaid` | mermaid-cli (`mmdc`) | `brew install node`, then `npm i -g @mermaid-js/mermaid-cli` |
+| `latex`, `math` | Tectonic (or `pdflatex` + poppler's `pdftoppm`) | `brew install tectonic` |
+| `chem`, `chemistry` | Open Babel (`obabel`) | `brew install obabel` |
+
+On Linux, use Homebrew, your distro's packages, or the direct binaries from
+each tool's website. Verify with `tpres diag diagrams`, then try
+`tpres present examples/diagrams.md`.
+
+**Optional extras:**
+
+- `asciinema` — `brew install asciinema`. Only needed for live capture via
+  `asciinema rec`; `tpres export` writes `.cast` files natively.
+- FIGlet fonts — `brew install figlet`, or drop `.flf` files into
+  `~/.config/tpres/fonts/`. Font resolution order: style-specified path →
+  `~/.config/tpres/fonts/` → system figlet directories.
+
+**Custom diagram tools** — the plugin contract is "source in, pixels out":
+drop a module in `./tpres/diagrams/` (or `~/.config/tpres/diagrams/`), or
+publish a package exposing the `tpres.diagrams` entry-point group; see
+`src/tpres/diagrams/plugin_api.py` and the FR-DIAGRAM-* requirements in
+[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## Install
 
