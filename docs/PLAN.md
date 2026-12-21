@@ -33,9 +33,9 @@ M5/M6/M7 are parallelizable where noted.
       yields string frames on py3.11 (ARCH §1)
 - [x] `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/PLAN.md` written
 - [x] Acceptance: `tpres --version` runs; `pytest` green; `ruff check` clean
-- [ ] **Owner review gate: REQUIREMENTS.md §7 decisions confirmed** ← blocking M1
+- [x] **Owner review gate: REQUIREMENTS.md §7 decisions confirmed** (2026-12-21: approved — status bar always on, auto-morph default off, speaker notes = M10 stretch, MIT license; Gitea remote deferred until after M1)
 
-## M1 — Parser + canvas + static presentation — Status: pending  (size: L)
+## M1 — Parser + canvas + static presentation — Status: implementing  (size: L)
 
 - [ ] Deck model: `Deck`, `Slide`, `Element` (text/code/image/diagram/figlet),
       `Transition`, `AnimSpec`, `Notes` (FR-PARSE-01..03)
