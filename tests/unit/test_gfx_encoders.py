@@ -39,9 +39,18 @@ class TestIterm2Encoder:
         body = payload[len("\x1b]1337;File=") :]
         assert body.endswith("\x07")
         meta, _, encoded = body[:-1].rpartition(":")  # colon separates args from data
-        assert base64.b64decode(encoded) == img.pixels
+        raw = base64.b64decode(encoded)
+        # iTerm2 decodes image *files*, not raw RGBA (field failure).
+        assert raw.startswith(b"\x89PNG")
+        from io import BytesIO
+
+        from PIL import Image as PILImage
+
+        decoded = PILImage.open(BytesIO(raw)).convert("RGBA")
+        assert decoded.tobytes() == img.pixels
         assert "preserveAspectRatio=0" in meta  # tpres owns sizing (FR-RENDER-05)
         assert "inline=1" in meta and "quiet=1" in meta
+        assert f"size={len(raw)};" in meta  # size= is the encoded file length
 
     def test_dimensions_are_cell_units(self) -> None:
         # iTerm2 reads bare width=/height= as character cells (its default
