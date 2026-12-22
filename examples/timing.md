@@ -38,7 +38,11 @@ slide used a quick 300ms wipe.
 
 # Quick Wipe
 
-This slide appeared with a fast 300ms wipe transition.
+This slide appeared with a fast 300ms wipe transition, demonstrating how
+transition speed can be tuned per slide for dramatic effect or snappy pacing.
+
+Compare this to the 2-second fade on the previous slide — the contrast
+creates rhythm in your presentation.
 
 ---
 
@@ -70,9 +74,9 @@ Each element above has completely independent timing.
 
 <!-- tpres dur=1500 delay=600 -->
 
-This element uses the default fade-in animation with custom timing:
-1.5 second duration and 600ms delay. You don't need to specify
-`anim=fade-in` — just `dur=` and `delay=` are enough.
+This paragraph uses the default fade-in animation with custom timing:
+1.5 second duration and 600ms delay. Simply specifying `dur=` and `delay=`
+is enough — no `anim=` needed.
 
 ---
 
