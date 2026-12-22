@@ -551,7 +551,7 @@ Text appears as if etched by a precision laser beam.
 
 <!-- tpres transition=fade dur=800 -->
 
-## FIGlet Text Styling
+# FIGlet Text Styling
 
 ## Large ASCII art text with pyfiglet
 
@@ -565,19 +565,19 @@ heading level (# through ######).
 
 <!-- tpres transition=fade dur=800 -->
 
-## FIGlet with Animation
+# FIGlet with Animation
 
 ## Combine FIGlet with entrance effects
 
 <!-- tpres anim=fade-in dur=1200 -->
 
-## ANIMATED TITLE
+# ANIMATED TITLE
 
 This heading fades in over 1.2 seconds while rendered in FIGlet style.
 
 <!-- tpres anim=typewriter dur=2000 delay=500 -->
 
-## CODE REVEALS TOO
+# CODE REVEALS TOO
 
 Even subheadings can use typewriter effects. The FIGlet rendering
 applies to all heading levels.
@@ -586,7 +586,7 @@ applies to all heading levels.
 
 <!-- tpres transition=slide-left dur=600 -->
 
-## FIGlet Fonts
+# FIGlet Fonts
 
 ## Customizing the ASCII art style
 
