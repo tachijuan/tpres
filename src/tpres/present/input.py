@@ -179,6 +179,12 @@ class KeyDecoder:
         second = buf[1]
         if second == 0x1B:  # ESC ESC → one esc; the rest reprocesses next round
             return KeyEvent("esc"), 1
+        if second == 0x50:  # DCS (Device Control String) — tmux passthrough or graphics
+            return self._decode_dcs(force)
+        if second == 0x5B:  # CSI
+            return self._decode_csi(force)
+        if second == 0x5D:  # OSC (Operating System Command)
+            return self._decode_osc(force)
         if second == 0x4F:  # SS3
             if len(buf) < 3:
                 return _INCOMPLETE
@@ -186,14 +192,41 @@ class KeyDecoder:
             if name is None:
                 return (None, 3) if force else _INCOMPLETE
             return KeyEvent(name), 3
-        if second == 0x5B:  # CSI
-            return self._decode_csi(force)
         # Alt+key: ESC <char>.
         try:
             ch = bytes(buf[1:2]).decode("utf-8")
         except UnicodeDecodeError:
             return _INCOMPLETE
         return KeyEvent(f"alt-{ch}", text=ch), 2
+
+    def _decode_dcs(self, force: bool) -> tuple[object, ...]:
+        """Decode a DCS sequence (ESC P ... ESC \\) — tmux passthrough, sixel, etc."""
+        buf = self._buf
+        # Look for the ST terminator (ESC \)
+        for i in range(2, len(buf)):
+            if buf[i] == 0x1B and i + 1 < len(buf) and buf[i + 1] == 0x5C:
+                # Found ST at positions i, i+1; consume through i+1
+                return KeyEvent("dcs"), i + 2
+            if not (0x20 <= buf[i] <= 0x7E) and buf[i] not in (0x0A, 0x0D, 0x09):
+                # Non-printable control char (not ST yet) — incomplete
+                if force:
+                    return KeyEvent("dcs"), len(buf)
+                return _INCOMPLETE
+        if force:
+            return None, len(buf)
+        return _INCOMPLETE
+
+    def _decode_osc(self, force: bool) -> tuple[object, ...]:
+        """Decode an OSC sequence (ESC ] ... BEL or ESC \\) — iTerm2 images, titles, etc."""
+        buf = self._buf
+        for i in range(2, len(buf)):
+            if buf[i] == 0x07:  # BEL terminator
+                return KeyEvent("osc"), i + 1
+            if buf[i] == 0x1B and i + 1 < len(buf) and buf[i + 1] == 0x5C:  # ST terminator
+                return KeyEvent("osc"), i + 2
+        if force:
+            return None, len(buf)
+        return _INCOMPLETE
 
     def _decode_csi(self, force: bool) -> tuple[object, ...]:
         buf = self._buf
