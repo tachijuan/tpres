@@ -119,20 +119,26 @@ def _append_run(line: list[tuple[str, TextStyle]], runs: list[tuple[str, TextSty
             line.append((text, style))
 
 
-def render_figlet(text: str, font: str = "standard") -> list[str] | None:
+def render_figlet(text: str, font: str = "standard", width: int | None = None) -> list[str] | None:
     """Render *text* through pyfiglet (FR-RENDER-08).
 
-    Returns the figlet lines, or ``None`` when rendering fails — callers fall
-    back to plain text (NFR-07 graceful degradation). The ``.flf`` resolution
-    order (style-specified path → ``~/.config/tpres/fonts/`` → bundled/system)
-    is applied by :func:`tpres.style.loader.resolve_figlet_font` (M2).
+    *width* is pyfiglet's ``-w``: the output is formatted to that many
+    columns — titles wider than it wrap into stacked blocks instead of being
+    clipped (FR-RENDER-08). ``None`` (default) leaves pyfiglet's natural
+    width. Returns the figlet lines, or ``None`` when rendering fails —
+    callers fall back to plain text (NFR-07 graceful degradation). The
+    ``.flf`` resolution order (style-specified path →
+    ``~/.config/tpres/fonts/`` → bundled/system) is applied by
+    :func:`tpres.style.loader.resolve_figlet_font` (M2).
     """
     try:
         import pyfiglet
 
         from tpres.style.loader import resolve_figlet_font
 
-        rendered = pyfiglet.figlet_format(text, font=resolve_figlet_font(font))
+        # pyfiglet 1.x crashes on an explicit width=None — omit the kwarg.
+        width_kw = {"width": width} if width is not None else {}
+        rendered = pyfiglet.figlet_format(text, font=resolve_figlet_font(font), **width_kw)
     except Exception:
         return None
     lines = rendered.splitlines()

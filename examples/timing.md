@@ -561,6 +561,10 @@ configurable via the style's [typography] section.
 The heading above is rendered in FIGlet style. This works with any
 heading level (# through ######).
 
+Titles are formatted to the canvas width (pyfiglet's -w option): a title
+too wide for the terminal wraps into stacked art blocks instead of being
+clipped. Enlarge the window and long titles unwrap back to one line.
+
 ---
 
 <!-- tpres transition=fade dur=800 -->

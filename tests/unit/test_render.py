@@ -64,6 +64,31 @@ class TestSlideRendering:
         grid = render("<!-- tpres layout=title -->\n\nHi\n", title_font="no-such-font-xyz")
         assert "Hi" in grid  # plain-text fallback (NFR-07)
 
+    def test_figlet_width_wraps_long_titles(self) -> None:
+        # FR-RENDER-08: pyfiglet's -w — art is formatted to the content
+        # width, so titles wider than the canvas wrap into stacked blocks
+        # instead of being clipped at the right edge.
+        from tpres.render.text import render_figlet
+
+        narrow = render_figlet("Hello World", width=30)
+        assert narrow is not None
+        assert max(len(line) for line in narrow) <= 30
+        # Wrapping produces more art rows than the single-block render.
+        assert len(narrow) > len(render_figlet("Hello World", width=100))
+        # width=None keeps pyfiglet's natural rendering (no crash).
+        assert render_figlet("Hi", width=None) is not None
+
+    def test_figlet_title_wraps_on_a_narrow_canvas(self) -> None:
+        # A title whose art exceeds the canvas wraps (all of it renders)
+        # rather than clipping: the wrapped art is taller than one block.
+        narrow = render("# Hello World\n", width=40, height=24)
+        wide = render("# Hello World\n", width=120, height=24)
+
+        def art_rows(grid: str) -> int:
+            return sum(1 for line in grid.splitlines()[:-1] if line.strip())
+
+        assert art_rows(narrow) > art_rows(wide)
+
     def test_code_element_uses_code_color(self) -> None:
         deck = parse_text("```python\nx = 1\n```\n")
         renderer = SlideRenderer(60, 16)

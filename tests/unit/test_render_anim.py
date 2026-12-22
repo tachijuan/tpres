@@ -18,7 +18,9 @@ Body text here
 
 <!-- tpres anim=fade-in dur=200 -->
 
-# Fragment one
+```py
+fragment_one = 1
+```
 
 <!-- tpres anim=typewriter dur=400 delay=100 -->
 

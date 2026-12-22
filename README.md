@@ -164,9 +164,11 @@ size: 120x40
 ```
 
 The CLI flag beats the frontmatter. Larger canvases are fully supported —
-text rewraps, layouts and overlays reflow, and FIGlet titles have room to
-breathe. (`tpres export --size` sets the fixed virtual size of a recording;
-recordings default to 80x24 for portability.)
+text rewraps, layouts and overlays reflow, and FIGlet titles are formatted
+to the canvas width (pyfiglet's `-w`): a title too wide for the terminal
+wraps into stacked art blocks instead of being clipped. (`tpres export
+--size` sets the fixed virtual size of a recording; recordings default to
+80x24 for portability.)
 
 ## Deck syntax
 

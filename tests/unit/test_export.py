@@ -24,7 +24,7 @@ title: Export Deck
 style: default
 ---
 
-# Slide One
+## Slide One
 
 first body
 
@@ -32,7 +32,7 @@ first body
 
 <!-- tpres transition=fade dur=300 -->
 
-# Slide Two
+## Slide Two
 
 second body
 """
@@ -163,7 +163,7 @@ title: Frag
 
 <!-- tpres anim=typewriter delay=0 dur=400 -->
 
-# Typed heading
+## Typed heading
 """
         _, events = read_cast(io.BytesIO(_export(text, fps=10, hold_s=0.2)))
         assert len(events) >= 3  # the typewriter reveals progressively

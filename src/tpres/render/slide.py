@@ -430,7 +430,9 @@ class SlideRenderer:
     def _element_lines(self, element: Element, width: int) -> list:
         """Pre-render an element into styled lines: list[(text, TextStyle)]."""
         if element.kind is ElementKind.FIGLET:
-            figlet = render_figlet(element.text, font=self._effective.title_font)
+            # pyfiglet's -w: format the art to the content width so long
+            # titles wrap into stacked blocks instead of clipping.
+            figlet = render_figlet(element.text, font=self._effective.title_font, width=width)
             if figlet is not None:
                 style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
                 return [[(line, style)] for line in figlet]
