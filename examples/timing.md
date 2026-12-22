@@ -25,16 +25,20 @@ def precise_timing():
 
 ---
 
-<!-- tpres transition=wipe dur=300 -->
-
-# Quick Transitions
-
 <!-- tpres transition=fade dur=2000 -->
 
-## Now a slow transition in
+# Slow Fade In
 
-Notice how this slide appeared with a 2-second fade, even though
-the previous slide used a fast 300ms wipe.
+This slide has a 2-second fade transition, even though the previous
+slide used a quick 300ms wipe.
+
+---
+
+<!-- tpres transition=wipe dur=300 -->
+
+# Quick Wipe
+
+This slide appeared with a fast 300ms wipe transition.
 
 ---
 
