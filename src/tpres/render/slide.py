@@ -575,14 +575,20 @@ class SlideRenderer:
             else:
                 opacity *= max(progress, 0.0)
         base = self._background or (0, 0, 0)
-        rows = rasterize_halfblock(img, w, h, base=base, opacity=opacity)
-        for row_offset, row in enumerate(rows):
-            for col_offset, cell in enumerate(row):
-                if canvas.in_bounds(x + col_offset, y + row_offset):
-                    canvas.set(x + col_offset, y + row_offset, cell)
         if self._payload_protocol is not None:
+            # Protocol image path (iTerm2/kitty/sixel): emit the payload and skip
+            # the half-block rasterization — the terminal paints the image over
+            # the cells, so rendering both is redundant and can cause the
+            # half-block layer to show through (field report, v0.1.3).
             payload = img if opacity >= 1.0 else composite_opacity(img, opacity, base)
             canvas.blit_image(payload, x, y, w, h, base=self._background)
+        else:
+            # Half-block fallback: rasterize into cells.
+            rows = rasterize_halfblock(img, w, h, base=base, opacity=opacity)
+            for row_offset, row in enumerate(rows):
+                for col_offset, cell in enumerate(row):
+                    if canvas.in_bounds(x + col_offset, y + row_offset):
+                        canvas.set(x + col_offset, y + row_offset, cell)
 
     def _render_element(
         self,

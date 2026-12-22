@@ -126,13 +126,15 @@ class TestProtocolPath:
     """FR-RENDER-03: protocol modes store payload references + raster."""
 
     @pytest.mark.parametrize("protocol", ["iterm2", "kitty", "sixel"])
-    def test_payload_reference_stored_and_raster_present(self, deck_dir, protocol) -> None:
+    def test_payload_reference_stored_raster_skipped(self, deck_dir, protocol) -> None:
         renderer, deck = render_markdown("![pic](pic.png)\n", deck_dir, protocol=protocol)
         canvas = renderer.render(deck, deck.slides[0], 0)
         assert canvas.image_payloads()
-        # The raster is still painted underneath (degradation + morph fodder).
+        # Protocol path: no half-block rasterization (the terminal paints the
+        # image over the cells, so rendering both caused the half-block layer
+        # to show through in iTerm2/WezTerm — field report, v0.1.3).
         grid = canvas.text_grid()
-        assert UPPER in grid or FULL in grid
+        assert not (UPPER in grid or FULL in grid or LOWER in grid)
         encoder = FrameEncoder(protocol=get_protocol(protocol))
         assert len(canvas.render(encoder)) > len(canvas.render())
 
