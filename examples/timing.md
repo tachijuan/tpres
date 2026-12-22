@@ -546,6 +546,64 @@ Text appears as if etched by a precision laser beam.
 
 **Special effects:**
 - tte:binarypath • tte:crumble • tte:randomsequence
+
+---
+
+<!-- tpres transition=fade dur=800 -->
+
+# FIGlet Text Styling
+
+## Large ASCII art text with pyfiglet
+
+tpres uses pyfiglet to render headings as large ASCII art. The font is
+configurable via the style's [typography] section.
+
+# TITLE SLIDE
+
+The heading above is rendered in FIGlet style. This works with any
+heading level (# through ######).
+
+---
+
+<!-- tpres transition=fade dur=800 -->
+
+# FIGlet with Animation
+
+## Combine FIGlet with entrance effects
+
+<!-- tpres anim=fade-in dur=1200 -->
+
+# ANIMATED TITLE
+
+This heading fades in over 1.2 seconds while rendered in FIGlet style.
+
+<!-- tpres anim=typewriter dur=2000 delay=500 -->
+
+## CODE REVEALS TOO
+
+Even subheadings can use typewriter effects. The FIGlet rendering
+applies to all heading levels.
+
+---
+
+<!-- tpres transition=slide-left dur=600 -->
+
+# FIGlet Fonts
+
+## Customizing the ASCII art style
+
+The default font is "standard", but you can specify any pyfiglet font:
+
+```toml
+[typography]
+title_font = "big"           # or: slant, small, banner3, digital, etc.
+```
+
+Over 600 fonts available at:
+https://pyfiglet.readthedocs.io/en/latest/figfonts/
+
+Fonts can also be loaded from custom .flf files in ~/.config/tpres/fonts/
+
 ---
 
 <!-- tpres transition=wipe dur=1000 -->
