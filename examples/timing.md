@@ -74,9 +74,8 @@ Each element above has completely independent timing.
 
 <!-- tpres dur=1500 delay=600 -->
 
-This paragraph uses the default fade-in animation with custom timing:
-1.5 second duration and 600ms delay. Simply specifying `dur=` and `delay=`
-is enough — no `anim=` needed.
+This element fades in over 1.5 seconds with a 600ms delay. No explicit
+animation type is needed—just timing values.
 
 ---
 
