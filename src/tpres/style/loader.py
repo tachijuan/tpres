@@ -20,6 +20,7 @@ from typing import Any
 from tpres.canvas.cell import RGB
 from tpres.deck.model import TRANSITIONS
 from tpres.style.model import (
+    AnimStyle,
     DiagramStyle,
     InkStyle,
     LayoutStyle,
@@ -57,6 +58,10 @@ _SCHEMA: dict[str, dict[str, str]] = {
         "duration_ms": "int>0",
         "morph_duration_ms": "int>0",
         "auto_morph": "bool",
+    },
+    "anim": {
+        "duration_ms": "int>=0",
+        "delay_ms": "int>=0",
     },
     "diagram": {"width_cells": "int>0", "height_cells": "int>0"},
     "ink": {"pen": "color", "laser": "color", "arrow": "color"},
@@ -312,6 +317,11 @@ def _parsers_for(section: str) -> dict[str, _Parser]:
             "morph_duration_ms": _int_parser(1),
             "auto_morph": _bool_parser,
         }
+    if section == "anim":
+        return {
+            "duration_ms": _int_parser(0),
+            "delay_ms": _int_parser(0),
+        }
     if section == "diagram":
         return {"width_cells": _int_parser(1), "height_cells": _int_parser(1)}
     raise AssertionError(f"no parsers for section {section!r}")
@@ -365,6 +375,7 @@ def build_style(data: dict, *, name: str = "", source: str = "") -> Style:
         transition=_build_section(
             data, "transition", TransitionStyle, _parsers_for("transition"), where
         ),
+        anim=_build_section(data, "anim", AnimStyle, _parsers_for("anim"), where),
         diagram=_build_section(data, "diagram", DiagramStyle, _parsers_for("diagram"), where),
         ink=_build_section(data, "ink", InkStyle, _parsers_for("ink"), where),
         source=source,
@@ -415,6 +426,10 @@ def style_to_toml(style: Style, name: str | None = None) -> str:
         f"duration_ms = {style.transition.duration_ms}",
         f"morph_duration_ms = {style.transition.morph_duration_ms}",
         f"auto_morph = {str(style.transition.auto_morph).lower()}",
+        "",
+        "[anim]",
+        f"duration_ms = {style.anim.duration_ms}",
+        f"delay_ms = {style.anim.delay_ms}",
         "",
         "[diagram]",
         f"width_cells = {style.diagram.width_cells}",

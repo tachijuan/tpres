@@ -28,6 +28,10 @@ duration_ms = 400
 morph_duration_ms = 500
 auto_morph = false
 
+[anim]
+duration_ms = 500
+delay_ms = 0
+
 [diagram]
 width_cells = 40
 height_cells = 10

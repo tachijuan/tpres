@@ -5,7 +5,7 @@ from any terminal — with transitions, animations, images (sixel/kitty/iTerm2 +
 universal half-block fallback), pluggable diagrams, style templates, laser/pen
 ink annotations, and asciinema-capturable playback.
 
-**Status:** v0.1.6. Repository: <http://umbrel.local:8085/juan/tpres>.
+**Status:** v0.1.7. Repository: <http://umbrel.local:8085/juan/tpres>.
 See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements,
 [docs/walkthrough.md](docs/walkthrough.md) for a guided tour, and
@@ -13,6 +13,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 
 ## Releases
 
+- **v0.1.7** — style-configurable animation timing (`[anim]` section)
 - **v0.1.6** — stale inline images erased on slide changes (text slides after
   image slides no longer keep the previous diagram burned in)
 - **v0.1.5** — image payloads emitted after all cell writes (iTerm2 was
@@ -180,8 +181,10 @@ tpres style new mystyle --from dark-lead   # scaffolds TOML in ~/.config/tpres/s
 ```
 
 Styles are TOML (`[palette]`, `[typography]`, `[layout]`, `[transition]`,
-`[diagram]`, `[ink]`) with recursive `extends` and deep merge. Select with
-deck frontmatter `style:` or CLI `--style`.
+`[anim]`, `[diagram]`, `[ink]`) with recursive `extends` and deep merge.
+The `[anim]` section controls in-slide entrance animation timing (`duration_ms`,
+`delay_ms`); per-element `anim=` and `dur=` directives override these defaults.
+Select with deck frontmatter `style:` or CLI `--style`.
 
 ## Recordings
 

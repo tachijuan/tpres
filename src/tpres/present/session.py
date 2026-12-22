@@ -497,18 +497,22 @@ class Session:
     def _scheduled_reveal_ms(self, order: int) -> float:
         """Wall-clock ms at which fragment *order* reveals on slide entry.
 
-        Fragments reveal per their ``delay=`` directive (default 0 — FR-ANIM-03
-        sequencing is author-controlled); ``N`` pulls a fragment forward.
+        Fragments reveal per their ``delay=`` directive (style default via
+        ``[anim] delay_ms`` — FR-ANIM-03 sequencing is author-controlled);
+        ``N`` pulls a fragment forward.
         """
         element = self.slide.elements[self._frag_order[order]]
-        delay = element.anim.delay_ms if element.anim and element.anim.delay_ms else 0
+        if element.anim and element.anim.delay_ms is not None:
+            delay = element.anim.delay_ms
+        else:
+            delay = self.style.anim.delay_ms
         return self._slide_entered_ms + delay
 
     def _fragment_dur_ms(self, order: int) -> int:
         element = self.slide.elements[self._frag_order[order]]
-        if element.anim and element.anim.dur_ms:
+        if element.anim and element.anim.dur_ms is not None:
             return element.anim.dur_ms
-        return DEFAULT_ANIM_DUR_MS
+        return self.style.anim.duration_ms
 
     def _sync_fragments(self, now: float) -> None:
         """Reveal every fragment whose scheduled time has passed (FR-ANIM-03)."""

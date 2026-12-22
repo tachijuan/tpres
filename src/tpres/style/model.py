@@ -1,10 +1,11 @@
 """Validated ``Style`` dataclass (FR-STYLE-01, FR-STYLE-06).
 
 ``Style`` is the public contract between the style system and every renderer:
-renderers consume a :class:`Style` and never raw TOML (FR-STYLE-06). The seven
+renderers consume a :class:`Style` and never raw TOML (FR-STYLE-06). The eight
 TOML sections of FR-STYLE-01 map onto :class:`Style` and its section
 dataclasses: ``[meta]`` (name/extends — handled by the loader), ``[palette]``,
-``[typography]``, ``[layout]``, ``[transition]``, ``[diagram]``, ``[ink]``.
+``[typography]``, ``[layout]``, ``[transition]``, ``[anim]``, ``[diagram]``,
+``[ink]``.
 
 Defaults reproduce the M1 renderer constants exactly, so the builtin
 ``default`` style is byte-identical to the pre-M2 rendering (M1 goldens).
@@ -93,6 +94,20 @@ class TransitionStyle:
 
 
 @dataclass(frozen=True)
+class AnimStyle:
+    """``[anim]``: deck-wide in-slide entrance animation defaults (FR-ANIM-03).
+
+    Per-element ``anim=`` and ``dur=`` directives override these defaults;
+    ``duration_ms`` is the default entrance animation duration for elements
+    with ``anim:`` but no explicit ``dur=``. ``delay_ms`` is the default
+    stagger delay between consecutive fragments on the same slide.
+    """
+
+    duration_ms: int = 500
+    delay_ms: int = 0
+
+
+@dataclass(frozen=True)
 class DiagramStyle:
     """``[diagram]``: default element size for diagram placeholders (M7)."""
 
@@ -122,6 +137,7 @@ class Style:
     typography: Typography = field(default_factory=Typography)
     layout: LayoutStyle = field(default_factory=LayoutStyle)
     transition: TransitionStyle = field(default_factory=TransitionStyle)
+    anim: AnimStyle = field(default_factory=AnimStyle)
     diagram: DiagramStyle = field(default_factory=DiagramStyle)
     ink: InkStyle = field(default_factory=InkStyle)
     source: str = ""

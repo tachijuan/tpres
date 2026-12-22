@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from tpres.deck.parser import parse_text
-from tpres.present.session import DEFAULT_ANIM_DUR_MS, Session
+from tpres.present.session import Session
+from tpres.style.loader import load_style
 
 TRANSITION_DECK = """---
 title: Transition Deck
@@ -198,7 +199,7 @@ class TestFragments:
         session.feed_key("n")  # pulls fragment 1 forward at t=0
         assert session._frag_revealed_at[0] == clock()
         assert session.animating()  # entrance in flight
-        clock.advance(DEFAULT_ANIM_DUR_MS)
+        clock.advance(session.style.anim.duration_ms)
         assert not session.animating()
 
     def test_slide_entry_resets_fragments(self) -> None:
