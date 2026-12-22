@@ -73,6 +73,31 @@ class TestDetection:
         support = detect_gfx(env=env)
         assert support.protocol == "kitty"
 
+    def test_empty_term_program_probes_fallbacks(self) -> None:
+        """When TERM_PROGRAM is empty, probe fallback variables (SSH/remote sessions)."""
+        # iTerm2 via SSH: TERM_PROGRAM empty, but ITERM_SESSION_ID set
+        env = {
+            "TERM_PROGRAM": "",
+            "ITERM_SESSION_ID": "w0t0p0:12345678-1234-1234-1234-123456789012",
+        }
+        support = detect_gfx(env=env)
+        assert support.protocol == "iterm2"
+
+    def test_empty_term_program_lc_terminal(self) -> None:
+        """When TERM_PROGRAM is empty, probe LC_TERMINAL."""
+        env = {
+            "TERM_PROGRAM": "",
+            "LC_TERMINAL": "iTerm2",
+        }
+        support = detect_gfx(env=env)
+        assert support.protocol == "iterm2"
+
+    def test_empty_term_program_no_probes(self) -> None:
+        """When TERM_PROGRAM is empty and no fallback vars set, default to halfblock."""
+        env = {"TERM_PROGRAM": ""}
+        support = detect_gfx(env=env)
+        assert support.protocol == "halfblock"
+
     def test_size_recorded(self) -> None:
         gfx = detect_gfx(env={}, size=(120, 40))
         assert (gfx.width, gfx.height) == (120, 40)

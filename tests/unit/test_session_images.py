@@ -74,6 +74,7 @@ class TestGfxWiring:
         monkeypatch.delenv("TERM_PROGRAM", raising=False)
         monkeypatch.delenv("TPRES_GFX", raising=False)
         monkeypatch.delenv("ITERM_SESSION_ID", raising=False)
+        monkeypatch.delenv("LC_TERMINAL", raising=False)
         monkeypatch.delenv("WEZTERM_PANE", raising=False)
         monkeypatch.delenv("KITTY_WINDOW_ID", raising=False)
 
