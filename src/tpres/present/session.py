@@ -82,6 +82,7 @@ from tpres.present.overlays import (
 from tpres.present.watch import DeckWatcher, reload_preserving_slide
 from tpres.record.sink import FrameSink, TerminalSink
 from tpres.render.slide import RenderOptions, SlideRenderer
+from tpres.render.text import wrap_text
 from tpres.style.loader import load_style
 from tpres.style.model import Style, StyleError
 
@@ -158,6 +159,40 @@ _OVERLAY_FOR_ACTION = {
 # Keys that are not yet wired to behavior report politely. M10 wired every
 # FR-NAV action; the table is kept as the extension point for future ones.
 _LATER_MILESTONE: dict[str, str] = {}
+
+
+def _tte_transition_text(slide: Slide, width: int, height: int) -> str:
+    """Placeholder text for TTE transitions: fills the whole effect region.
+
+    A short title barely moves most effects — the animation only has a few
+    characters to work with. This packs the destination slide's text (title,
+    then body/code/figlet text) into lines wrapped to *width* and cycles it
+    until the region's *height* is filled, so effects like matrix rain or
+    burn have a full screen to act on.
+
+    Only the effect's frames carry the text: the transition settles into the
+    real slide exactly (``t=1`` is the target canvas), so the placeholder
+    disappears the moment the real content is presented.
+    """
+    parts: list[str] = []
+    if slide.title and slide.title.strip():
+        parts.append(slide.title.strip())
+    for element in slide.elements:
+        if element.kind in (ElementKind.TEXT, ElementKind.CODE, ElementKind.FIGLET):
+            if element.text and element.text.strip():
+                parts.append(element.text.strip())
+    if not parts:
+        parts.append("tpres")
+    lines: list[str] = []
+    for part in parts:
+        wrapped = wrap_text(part, width)
+        lines.extend(wrapped if wrapped else [part[:width]])
+    filled: list[str] = []
+    index = 0
+    while len(filled) < height:
+        filled.append(lines[index % len(lines)])
+        index += 1
+    return "\n".join(filled)
 
 
 @dataclass
@@ -491,20 +526,25 @@ class Session:
     def _start_tte(self, source: Canvas, slide: Slide, transition: Transition, now: float) -> bool:
         """Start a ``tte:<name>`` transition (FR-ANIM-06); False on failure.
 
-        The effect is driven once here — over the destination slide's title,
-        through the shared adapter — so every sampled frame is a pure
-        function of elapsed time (NFR-05). A failed drive (unknown effect,
-        no text, TTE error) returns False and the caller degrades the
-        transition to a plain fade, with the adapter's warning as the report
-        (NFR-07: never crash a live presentation).
+        The effect is driven once here — over placeholder text that fills
+        the whole content region with the destination slide's words
+        (:func:`_tte_transition_text`), so the animation is visible across
+        the screen instead of a short title — through the shared adapter, so
+        every sampled frame is a pure function of elapsed time (NFR-05). A
+        failed drive (unknown effect, no text, TTE error) returns False and
+        the caller degrades the transition to a plain fade, with the
+        adapter's warning as the report (NFR-07: never crash a live
+        presentation).
         """
         effect = tte_effect_name(transition.name) or ""
-        text = slide.title.strip()
         region = self._renderer.content_rect()
+        text = (
+            _tte_transition_text(slide, region.w, region.h)
+            if region.w > 0 and region.h > 0
+            else ""
+        )
         run = (
-            self._tte_adapter.drive(effect, text, region.w, region.h)
-            if text and region.w > 0 and region.h > 0
-            else None
+            self._tte_adapter.drive(effect, text, region.w, region.h) if text else None
         )
         if run is None or transition.dur_ms is None:
             if run is None:

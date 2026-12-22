@@ -315,6 +315,10 @@ TTE effects work for both **transitions** (transition=tte:<name>) and
 **element animations** (anim=tte:<name>). Each effect can have its own
 custom duration and delay.
 
+Transitions animate placeholder text that fills the whole screen with the
+incoming slide's words — the effect is visible everywhere, and the
+placeholder disappears the moment the real slide content is presented.
+
 ---
 
 <!-- tpres transition=tte:matrix dur=3000 -->
