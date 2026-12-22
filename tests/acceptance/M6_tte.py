@@ -61,23 +61,23 @@ DECK = """---
 title: M6 Acceptance
 ---
 
-# Slide One
+## Slide One
 
 ---
 
 <!-- tpres transition=tte:matrix dur=300 -->
 
-# Slide Two
+## Slide Two
 
 ---
 
 <!-- tpres transition=tte:no_such_effect dur=300 -->
 
-# Slide Three
+## Slide Three
 
 <!-- tpres anim=tte:matrix dur=200 -->
 
-# TTE fragment
+## TTE fragment
 """
 
 
@@ -243,7 +243,7 @@ title: Morph TTE
 
 <!-- tpres id=hero x=10 y=20 w=60 h=20 -->
 
-# Moving text
+## Moving text
 
 ---
 
@@ -251,11 +251,11 @@ title: Morph TTE
 
 <!-- tpres id=hero x=40 y=50 w=60 h=20 -->
 
-# Moved text
+## Moved text
 
 <!-- tpres anim=tte:matrix dur=300 -->
 
-# TTE fragment
+## TTE fragment
 """
     from tpres.anim.morph import morph_frame
 

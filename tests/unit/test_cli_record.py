@@ -13,13 +13,13 @@ DECK = """---
 title: CLI Deck
 ---
 
-# Slide One
+## Slide One
 
 body
 
 ---
 
-# Slide Two
+## Slide Two
 """
 
 

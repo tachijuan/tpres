@@ -57,21 +57,21 @@ DECK = """---
 title: M3 Acceptance
 ---
 
-# Slide One
+## Slide One
 
 ---
 
 <!-- tpres transition=fade dur=300 -->
 
-# Slide Two
+## Slide Two
 
 <!-- tpres anim=fade-in delay=100 dur=200 -->
 
-# Fragment one
+## Fragment one
 
 <!-- tpres anim=typewriter delay=300 dur=400 -->
 
-# Fragment two
+## Fragment two
 """
 
 

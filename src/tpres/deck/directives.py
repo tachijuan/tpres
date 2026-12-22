@@ -32,7 +32,9 @@ _KEY_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*[=:]\s*")
 _NEXT_KEY_RE = re.compile(r"\s+([A-Za-z_][A-Za-z0-9_]*)\s*[=:]")
 _BARE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)")
 
-ELEMENT_KEYS = frozenset({"id", "x", "y", "w", "h", "anim", "dur", "delay", "start", "opacity", "fit"})
+ELEMENT_KEYS = frozenset(
+    {"id", "x", "y", "w", "h", "anim", "dur", "delay", "start", "opacity", "fit"}
+)
 SLIDE_KEYS = frozenset({"layout", "transition", "dur", "notes", "skip"})
 DECK_KEYS = frozenset({"include"})
 
@@ -169,7 +171,8 @@ def apply_element_directives(
                 _warn(
                     diagnostics,
                     loc,
-                    f"unknown start mode {value!r} (expected: independent, with-previous, after-previous)",
+                    "unknown start mode "
+                    f"{value!r} (expected: independent, with-previous, after-previous)",
                 )
             else:
                 anim_parts["start"] = value

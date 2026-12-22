@@ -28,7 +28,7 @@ def deck_tree(tmp_path: Path) -> Path:
 title: Root Deck
 ---
 
-# Home
+## Home
 
 ---
 

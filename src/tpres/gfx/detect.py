@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -45,6 +46,46 @@ _FALLBACK_PROBES: list[tuple[str, str]] = [
 
 # TERM_PROGRAMs known to support truecolor even without COLORTERM set.
 _TRUECOLOR_PROGRAMS = frozenset(_TERM_PROGRAM_PROTOCOL)
+
+# Canvas size when neither a request nor a terminal is known (headless runs,
+# tests): the historical default virtual terminal.
+DEFAULT_SIZE: tuple[int, int] = (80, 24)
+
+
+def query_terminal_size() -> tuple[int, int] | None:
+    """The real terminal window size ``(W, H)``, or ``None`` when headless.
+
+    Queries the process's stdout (then stdin) with ``TIOCGWINSZ``; a pipe,
+    file, or closed descriptor yields ``None`` rather than a guess, so callers
+    can distinguish "the terminal is 80x24" from "there is no terminal".
+    """
+    for stream in (sys.stdout, sys.stdin):
+        try:
+            size = os.get_terminal_size(stream.fileno())
+        except (OSError, ValueError, AttributeError):
+            continue
+        if size.columns > 0 and size.lines > 0:
+            return (size.columns, size.lines)
+    return None
+
+
+def resolve_size(
+    requested: tuple[int, int] | None,
+    terminal: tuple[int, int] | None,
+) -> tuple[int, int]:
+    """Presentation canvas size: a request clamped to the terminal, else full.
+
+    Priority: *requested* (CLI ``--size``, then frontmatter ``size:``) wins
+    over the terminal default, but never exceeds it per dimension — a request
+    on a smaller terminal is clamped down, never up. With no request the full
+    terminal is used. Headless (no *terminal*): the request stands, and an
+    empty request falls back to :data:`DEFAULT_SIZE`.
+    """
+    if requested is None:
+        return terminal if terminal is not None else DEFAULT_SIZE
+    if terminal is None:
+        return requested
+    return (min(requested[0], terminal[0]), min(requested[1], terminal[1]))
 
 
 @dataclass(frozen=True)

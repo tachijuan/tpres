@@ -40,7 +40,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tpres.anim.morph import ElementPlacement, MorphMatch, match_slides, morph_frame
 from tpres.anim.timeline import DEFAULT_FPS
@@ -55,7 +55,7 @@ from tpres.anim.tte import (
 from tpres.canvas.canvas import Canvas, Rect
 from tpres.canvas.cell import RGB, Attrs, Cell, TextStyle
 from tpres.deck.model import Deck, ElementKind, Slide, Transition
-from tpres.gfx.detect import GfxSupport, detect_gfx
+from tpres.gfx.detect import GfxSupport, detect_gfx, query_terminal_size, resolve_size
 from tpres.gfx.protocol import FrameEncoder, Renderer, get_protocol
 from tpres.present.ink import InkLayer
 from tpres.present.input import (
@@ -190,6 +190,16 @@ class Session:
     # Deck index the session starts on (FR-EDIT-03: `tpres edit`/`present`
     # track the position through $TPRES_SLIDE); clamped to the deck.
     start_index: int = 0
+    # Requested canvas size (CLI ``--size``), WxH. Beats the frontmatter
+    # ``size:`` and is clamped to the real terminal when a live run starts
+    # (and on every terminal resize); with no request the full terminal is
+    # used. ``None`` = no request (frontmatter, if any, applies).
+    size: tuple[int, int] | None = None
+    # Injectable terminal-size query (tests fake it to drive resizes);
+    # defaults to a real TIOCGWINSZ query of stdout/stdin.
+    query_size: Callable[[], tuple[int, int] | None] = field(
+        default_factory=lambda: query_terminal_size
+    )
 
     style: Style = field(init=False)
     index: int = 0
@@ -218,10 +228,18 @@ class Session:
     _frag_shown: int = field(default=0, init=False, repr=False)
     _frag_revealed_at: list[float] = field(default_factory=list, init=False, repr=False)
     _slide_entered_ms: float = field(default=0.0, init=False, repr=False)
+    # The size the deck/CLI asked for (CLI beats frontmatter); re-resolved
+    # against the live terminal on run start, resize, and deck reload.
+    _size_request: tuple[int, int] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if self.deck.size is not None:
-            self.width, self.height = self.deck.size  # FR-PARSE-02 virtual size
+        # FR-PARSE-02 virtual size: a CLI ``--size`` request beats the
+        # frontmatter ``size:``. Clamping to the real terminal happens at
+        # run start / on resize (``_sync_terminal_size``) — headless and
+        # test sessions keep the request unclamped.
+        self._size_request = self.size if self.size is not None else self.deck.size
+        if self._size_request is not None:
+            self.width, self.height = self._size_request
         if self.gfx is None:
             self.gfx = detect_gfx(size=(self.width, self.height))
         self.style = load_style(self.style_name)
@@ -393,7 +411,11 @@ class Session:
         return self.clock()
 
     def _enter_slide(
-        self, index: int, source: Canvas | None, prev_index: int | None = None
+        self,
+        index: int,
+        source: Canvas | None,
+        prev_index: int | None = None,
+        clear_ink: bool = True,
     ) -> None:
         """Start a slide's fragment schedule and transition (FR-ANIM-02..04).
 
@@ -408,7 +430,8 @@ class Session:
         """
         now = self._now_ms()
         self._slide_entered_ms = now
-        self.ink.clear()  # clear ink on slide transition
+        if clear_ink:
+            self.ink.clear()  # clear ink on slide transition
         slide = self.deck.slides[index]
         self._frag_order = [i for i, el in enumerate(slide.elements) if el.anim is not None]
         self._frag_shown = 0
@@ -518,7 +541,6 @@ class Session:
             return self._slide_entered_ms + delay
 
         # Get the previous fragment's timing
-        prev_element = self.slide.elements[self._frag_order[order - 1]]
         prev_start = self._frag_revealed_at[order - 1]
         prev_dur = self._fragment_dur_ms(order - 1)
         prev_end = prev_start + prev_dur
@@ -901,15 +923,23 @@ class Session:
         """Swap in a freshly parsed deck and jump to *index* (FR-EDIT-04).
 
         Honours frontmatter changes (``size`` resizes, ``style`` re-resolves
-        the style when it follows the deck — a CLI ``--style`` override is
-        never clobbered); a style that fails to load keeps the previous one
-        (NFR-07). In-flight animation state is dropped: the reloaded deck
-        renders fresh.
+        the style when it follows the deck — a CLI ``--style``/``--size``
+        override is never clobbered); a style that fails to load keeps the
+        previous one (NFR-07). In-flight animation state is dropped: the
+        reloaded deck renders fresh.
         """
         prev_style = self.deck.style
         old_size = (self.width, self.height)
-        if deck.size is not None:
-            self.width, self.height = deck.size
+        # A CLI --size request outranks the frontmatter; the request is
+        # re-resolved against the live terminal (clamped, or full-terminal
+        # when no size is requested anywhere). Headless with no request:
+        # the current size stands.
+        self._size_request = self.size if self.size is not None else deck.size
+        terminal = self.query_size()
+        if self._size_request is not None or terminal is not None:
+            new_size = resolve_size(self._size_request, terminal)
+            if new_size != old_size:
+                self.width, self.height = new_size
         if deck.style != prev_style and self.style_name == prev_style:
             try:
                 candidate = load_style(deck.style)
@@ -937,7 +967,9 @@ class Session:
             self.ink.resize(old_size[0], old_size[1], self.width, self.height)
         self._rebuild_renderer()
         if deck.slides:
-            self._enter_slide(self.index, source=None)
+            # A deck reload is not a slide transition: ink survives it
+            # (rescaled above), per FR-ANIM-07.
+            self._enter_slide(self.index, source=None, clear_ink=False)
 
     def _rebuild_renderer(self) -> None:
         """Recreate the slide renderer at the current size/style (FR-EDIT-04)."""
@@ -950,6 +982,48 @@ class Session:
             truecolor=self.gfx.truecolor,
             tte=self._tte_adapter,
         )
+
+    # -- terminal resize (default: full terminal, request clamped) -----------
+
+    def _sync_terminal_size(self) -> bool:
+        """Re-resolve the canvas against the live terminal; True if changed.
+
+        With no size request the presentation fills the terminal window; a
+        request (CLI ``--size`` or frontmatter ``size:``) is clamped to it
+        per dimension (:func:`~tpres.gfx.detect.resolve_size`). Headless
+        (no terminal): nothing changes. The caller forces a full repaint
+        when this returns True.
+        """
+        terminal = self.query_size()
+        if terminal is None:
+            return False
+        new = resolve_size(self._size_request, terminal)
+        if new == (self.width, self.height):
+            return False
+        self._resize_to(new[0], new[1])
+        return True
+
+    def _resize_to(self, width: int, height: int) -> None:
+        """Re-lay the session out at a new canvas size (FR-ANIM-07).
+
+        Ink survives: strokes are rescaled proportionally to the new
+        geometry. In-flight transition/morph/TTE state is dropped — its
+        captured canvases are at the old size — and the current slide
+        re-enters fresh (its fragment schedule restarts).
+        """
+        old = (self.width, self.height)
+        if old == (width, height) or width <= 0 or height <= 0:
+            return
+        self.width, self.height = width, height
+        if self.gfx is not None:
+            self.gfx = replace(self.gfx, width=width, height=height)
+        self._transition = None
+        self._morph = None
+        self._tte = None
+        self._rebuild_renderer()
+        self.ink.resize(old[0], old[1], width, height)
+        if self.deck.slides:
+            self._enter_slide(self.index, source=None, clear_ink=False)
 
     # -- navigation (FR-NAV-03: skip slides excluded from next/prev) -------
 
@@ -1000,6 +1074,9 @@ class Session:
         write = out or _stdout_writer()
         terminal = TerminalController(write)
         frame_renderer = Renderer(FrameEncoder(get_protocol(self.gfx.protocol), tmux=self.gfx.tmux))
+        # A live run defaults to the full terminal window (a --size or
+        # frontmatter request clamps to it); a headless run keeps its size.
+        self._sync_terminal_size()
         if not sys.stdin.isatty():
             # Headless smoke: first slide rendered once, no alt-screen churn.
             write(frame_renderer.draw(self.current_canvas(), None))
@@ -1027,6 +1104,10 @@ class Session:
                         # A lone ESC followed by quiet is Esc, not Alt+nothing.
                         if self._apply_events(self._decoder.flush()):
                             return
+                    if self._sync_terminal_size():
+                        # The window changed size (SIGWINCH): the canvas was
+                        # re-laid out; force a full repaint at the new size.
+                        prev = None
                     if watch is not None and watch.poll():
                         # FR-EDIT-04: debounced deck change — reload in place.
                         _LOG.info("watch: reloading %s", watch.path)

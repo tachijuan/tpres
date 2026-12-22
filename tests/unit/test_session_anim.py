@@ -4,25 +4,24 @@ from __future__ import annotations
 
 from tpres.deck.parser import parse_text
 from tpres.present.session import Session
-from tpres.style.loader import load_style
 
 TRANSITION_DECK = """---
 title: Transition Deck
 ---
 
-# Slide One
+## Slide One
 
 ---
 
 <!-- tpres transition=fade dur=300 -->
 
-# Slide Two
+## Slide Two
 
 ---
 
 <!-- tpres transition=wipe dur=200 -->
 
-# Slide Three
+## Slide Three
 """
 
 FRAGMENT_DECK = """---
@@ -31,15 +30,15 @@ title: Fragment Deck
 
 <!-- tpres anim=fade-in delay=100 dur=200 -->
 
-# Fragment one
+## Fragment one
 
 <!-- tpres anim=typewriter delay=300 dur=400 -->
 
-# Fragment two
+## Fragment two
 
 ---
 
-# Later slide
+## Later slide
 """
 
 

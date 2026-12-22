@@ -21,19 +21,19 @@ TTE_DECK = """---
 title: TTE Session
 ---
 
-# Slide One
+## Slide One
 
 ---
 
 <!-- tpres transition=tte:matrix dur=300 -->
 
-# Slide Two
+## Slide Two
 
 ---
 
 <!-- tpres transition=tte:no_such_effect dur=300 -->
 
-# Slide Three
+## Slide Three
 """
 
 MORPH_TTE_DECK = """---
@@ -42,7 +42,7 @@ title: Morph TTE
 
 <!-- tpres id=hero x=10 y=20 w=60 h=20 -->
 
-# Moving text
+## Moving text
 
 ---
 
@@ -50,11 +50,11 @@ title: Morph TTE
 
 <!-- tpres id=hero x=40 y=50 w=60 h=20 -->
 
-# Moved text
+## Moved text
 
 <!-- tpres anim=tte:matrix dur=300 -->
 
-# TTE fragment
+## TTE fragment
 """
 
 # Same destination content, but the fragment carries no anim: comparing the
@@ -156,7 +156,7 @@ title: Fragments
 
 <!-- tpres anim=tte:matrix delay=100 dur=200 -->
 
-# TTE fragment
+## TTE fragment
 """
         clock = FakeClock()
         session = _session(deck, clock)
@@ -175,7 +175,7 @@ title: Fragments
 
 <!-- tpres anim=tte:matrix dur=200 -->
 
-# TTE fragment
+## TTE fragment
 """
         clock = FakeClock()
         session = _session(deck, clock)
@@ -259,11 +259,11 @@ class TestStyleDefaultTte:
 title: Style Default
 ---
 
-# Slide One
+## Slide One
 
 ---
 
-# Slide Two
+## Slide Two
 """
         clock = FakeClock()
         session = _session(deck, clock)

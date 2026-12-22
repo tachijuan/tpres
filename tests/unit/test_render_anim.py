@@ -10,7 +10,7 @@ DECK = """---
 title: Anim Render
 ---
 
-# Title
+## Title
 
 Body text here
 
@@ -22,7 +22,7 @@ Body text here
 
 <!-- tpres anim=typewriter dur=400 delay=100 -->
 
-# Fragment two
+## Fragment two
 """
 
 WIDTH, HEIGHT = 40, 12
@@ -94,7 +94,8 @@ class TestEntranceEffects:
         slide = deck.slides[1]
         typed = renderer.render_anim(deck, slide, 1, reveals={1: 0.5})
         grid = typed.text_grid()
-        assert "Fragment" in grid  # the prefix of "Fragment two"
+        # "Fragment two" is 12 chars; at 50% the typewriter shows "Fragme".
+        assert "Fragme" in grid  # the revealed prefix
         assert "Fragment two" not in grid  # not yet complete
 
     def test_slide_in_shifts_from_the_left(self) -> None:

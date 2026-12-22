@@ -11,34 +11,34 @@ from tpres.present.watch import DeckWatcher, find_target_slide, reload_preservin
 
 HALFBLOCK = GfxSupport(protocol="halfblock", truecolor=True)
 
-DECK_A = """# Alpha
+DECK_A = """## Alpha
 
 alpha body
 
 ---
 
-# Beta
+## Beta
 
 beta body
 
 ---
 
-# Gamma
+## Gamma
 """
 
-DECK_B = """# Alpha
+DECK_B = """## Alpha
 
 alpha body, edited
 
 ---
 
-# Beta
+## Beta
 
 beta body, edited
 
 ---
 
-# Gamma
+## Gamma
 """
 
 
@@ -152,7 +152,7 @@ class TestReloadPreservingSlide:
         session.feed_key("n")
         assert session.index == 1
         # Gamma moved to the front: (file, line) no longer matches, titles do.
-        path.write_text("# Gamma\n\n---\n\n" + DECK_A, encoding="utf-8")
+        path.write_text("## Gamma\n\n---\n\n" + DECK_A, encoding="utf-8")
         assert reload_preserving_slide(session, path) is True
         assert session.deck.slides[session.index].title == "Beta"
 
@@ -163,7 +163,7 @@ class TestReloadPreservingSlide:
         for _ in range(2):
             session.feed_key("n")
         assert session.index == 2  # on Gamma
-        path.write_text("# Alpha\n\n---\n\n# Beta\n", encoding="utf-8")  # Gamma gone
+        path.write_text("## Alpha\n\n---\n\n## Beta\n", encoding="utf-8")  # Gamma gone
         reload_preserving_slide(session, path)
         assert session.index == 1
 

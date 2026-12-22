@@ -1,8 +1,8 @@
 t=0.25
   flowing paragraph text                                    
                                                             
-     Moving heading                                         
-                                                            
+      __  __            _                                   
+     |  \/  | _____   _(_)_ __   __ _                       
                                                             
                                                             
                                                             
@@ -18,11 +18,11 @@ t=0.25
 [2J===FRAME===
 t=0.5
                                                             
-                              New heading                   
+                               _   _                        
                                                             
                                                             
-            Moved headingg                                  
-                                                            
+             __  __                    _   _                
+            |  \/  | _____   _____  __| | | |_              
                                                             
                                                             
                                                             
@@ -36,13 +36,13 @@ t=0.5
 [2J===FRAME===
 t=0.75
                                                             
-                              New heading                   
+                               _   _                        
                                                             
                                                             
                                                             
                                                             
-                  Moved heading                             
-                                                            
+                   __  __                    _   _          
+                  |  \/  | _____   _____  __| | | |_        
                                                             
                                                             
                                                             

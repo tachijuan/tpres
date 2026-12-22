@@ -38,6 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("deck", help="Path to the markdown deck file")
     p.add_argument("--style", help="Style template name or path")
     p.add_argument(
+        "--size",
+        help="Canvas size WxH (e.g. 120x40). Default: the full terminal "
+        "window. A larger-than-terminal request is clamped down; frontmatter "
+        "'size:' is the fallback when this flag is absent.",
+    )
+    p.add_argument(
         "--watch",
         action="store_true",
         help="Reload the deck on change (debounced), preserving the current slide (FR-EDIT-04)",
@@ -45,6 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("edit", help="Edit a deck in $EDITOR, then present")
     p.add_argument("deck", help="Path to the markdown deck file")
+    p.add_argument(
+        "--size",
+        help="Canvas size WxH for the presentation (e.g. 120x40); default: full terminal",
+    )
 
     p = sub.add_parser("export", help="Export a deterministic asciicast v2 recording")
     p.add_argument("deck", help="Path to the markdown deck file")
@@ -118,6 +128,8 @@ def _console_quiet_logs() -> object:
 def cmd_present(args: argparse.Namespace) -> int:
     """Present a deck interactively (FR-CLI-01, FR-NAV-*).
 
+    The canvas fills the terminal window by default; ``--size WxH`` (or the
+    frontmatter ``size:``) requests a specific size, clamped to the terminal.
     ``--watch`` reloads the deck on debounced change, preserving the current
     slide (FR-EDIT-04). The run starts at ``$TPRES_SLIDE`` when set
     (FR-EDIT-03).
@@ -125,6 +137,20 @@ def cmd_present(args: argparse.Namespace) -> int:
     from tpres.deck.parser import parse_deck
     from tpres.present.session import Session
     from tpres.style.model import StyleError
+
+    # Canvas size request (CLI --size): beats the frontmatter ``size:``;
+    # resolved against the live terminal inside the session (clamped down,
+    # or full-terminal when nothing is requested). Usage error exits 2.
+    size_request: tuple[int, int] | None = None
+    raw_size = getattr(args, "size", None)
+    if raw_size:
+        from tpres.record.export import parse_size
+
+        try:
+            size_request = parse_size(raw_size)
+        except ValueError as exc:
+            print(f"tpres: {exc}", file=sys.stderr)
+            return 2
 
     deck = parse_deck(args.deck)
     for diagnostic in deck.diagnostics:
@@ -139,7 +165,12 @@ def cmd_present(args: argparse.Namespace) -> int:
     # (``edit`` has no --style flag; getattr keeps cmd_present callable from it.)
     style_name = getattr(args, "style", None) or deck.style or "default"
     try:
-        session = Session(deck, style_name=style_name, start_index=_env_start_index())
+        session = Session(
+            deck,
+            style_name=style_name,
+            size=size_request,
+            start_index=_env_start_index(),
+        )
     except StyleError as exc:  # unknown/invalid style: lists available names
         print(f"tpres: style error: {exc}", file=sys.stderr)
         return 1

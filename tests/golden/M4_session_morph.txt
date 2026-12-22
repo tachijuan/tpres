@@ -1,7 +1,7 @@
   flowing paragraph text                                    
                                                             
-     Moving heading                                         
-                                                            
+      __  __            _                                   
+     |  \/  | _____   _(_)_ __   __ _                       
                                                             
                                                             
                                                             
@@ -16,11 +16,11 @@
  1/2  Golden Morph                                  default 
 [2J===FRAME===
                                                             
-                              New heading                   
+                               _   _                        
                                                             
                                                             
-            Moved headingg                                  
-                                                            
+             __  __                    _   _                
+            |  \/  | _____   _____  __| | | |_              
                                                             
                                                             
                                                             
@@ -33,13 +33,13 @@
  1/2  Golden Morph                                  default 
 [2J===FRAME===
                                                             
-                              New heading                   
+                               _   _                        
                                                             
                                                             
                                                             
                                                             
-                  Moved heading                             
-                                                            
+                   __  __                    _   _          
+                  |  \/  | _____   _____  __| | | |_        
                                                             
                                                             
                                                             

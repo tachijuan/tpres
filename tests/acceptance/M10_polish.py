@@ -175,19 +175,23 @@ def test_ink() -> None:
     grid = session.current_canvas().text_grid()
     check("▶" in grid and "─" in grid, "arrow renders a line + arrowhead")
 
-    # Ink survives transitions: draw, change slides mid-transition, ink persists.
+    # Slide transitions clear the ink layer (post-v0.1.9): annotations from
+    # the previous slide must not linger on the next one.
     fade_deck = parse_text(
-        "<!-- tpres transition=fade dur=5000 -->\n\nA\n\n---\n\nB\n", file="fade.md"
+        "<!-- tpres transition=fade dur=5000 -->\n\nA\n\n---\n\n"
+        "<!-- tpres transition=fade dur=5000 -->\n\nB\n",
+        file="fade.md",
     )
     session = Session(fade_deck, width=80, height=24, clock=lambda: 0.0)
     session.feed_key("ctrl+p")
     session.feed_bytes(mouse(0, 30, 12))
     session.feed_bytes(mouse(0, 30, 12, press=False))
+    check(len(session.ink.strokes) == 1, "ink drawn before the transition")
     session.feed_key("n")
     mid = session.current_canvas().text_grid()  # mid-transition frame
-    check("•" in mid, "ink survives the transition frame")
+    check("•" not in mid, "ink cleared by the transition frame")
     session.clock = lambda: 6000.0
-    check("•" in session.current_canvas().text_grid(), "ink survives after the transition")
+    check("•" not in session.current_canvas().text_grid(), "ink stays cleared after the transition")
 
     # Ink survives resizes (deck frontmatter size change via reload).
     session = make_session()

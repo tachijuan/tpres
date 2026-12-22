@@ -239,7 +239,7 @@ def test_session_smoke() -> None:
     from tpres.present.session import Session
 
     deck = parse_text(
-        "---\ntitle: M7 Diagrams\n---\n\n# One\n\n```d2\na -> b\n```\n\n---\n\n# Two\n",
+        "---\ntitle: M7 Diagrams\n---\n\n# One\n\n```d2\na -> b\n```\n\n---\n\n## Two\n",
         file="m7.md",
     )
     session = Session(deck, width=60, height=20)

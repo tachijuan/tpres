@@ -138,9 +138,35 @@ Example decks live in `examples/`:
 | `Q` | Quit |
 
 Ink is stored as stroke data and re-drawn every frame: annotations survive
-transitions, Magic Move morphs, and window resizes. Ink needs mouse reporting,
-which tpres enables automatically on entry (SGR/1006) and restores on exit —
-including after a crash.
+window resizes (rescaled to the new geometry) and deck reloads; moving to the
+next slide clears them. Ink needs mouse reporting, which tpres enables
+automatically on entry (SGR/1006) and restores on exit — including after a
+crash.
+
+## Canvas size
+
+A presentation fills the **full terminal window** by default, and follows the
+window live: resize the terminal mid-talk and the deck re-lays out at the new
+size (ink rescales with it). To pin a size, request one — it is honoured on
+terminals at least that large and clamped down on smaller ones:
+
+```bash
+tpres present deck.md --size 120x40
+```
+
+or in the deck's frontmatter:
+
+```markdown
+---
+title: Launch Day
+size: 120x40
+---
+```
+
+The CLI flag beats the frontmatter. Larger canvases are fully supported —
+text rewraps, layouts and overlays reflow, and FIGlet titles have room to
+breathe. (`tpres export --size` sets the fixed virtual size of a recording;
+recordings default to 80x24 for portability.)
 
 ## Deck syntax
 

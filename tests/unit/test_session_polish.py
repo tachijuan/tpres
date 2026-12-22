@@ -170,13 +170,10 @@ class TestInkTools:
         session.feed_bytes(mouse(0, 999, 999, press=False))
         assert session.ink.strokes[0].points[0] == (39, 9)
 
-    def test_ink_survives_transitions(self) -> None:
-        session = make_session()
-        session.feed_key("ctrl+p")
-        session.feed_bytes(mouse(0, 10, 5))
-        session.feed_bytes(mouse(0, 10, 5, press=False))
-        session.feed_key("n")  # start a transition (style default is cut... use morph deck)
-        # The default style transitions with cut; force an animated transition:
+    def test_ink_cleared_on_slide_transition(self) -> None:
+        # Slide transitions clear the ink layer (post-v0.1.9 field report:
+        # annotations from the previous slide must not linger) — even
+        # mid-transition. Deck reloads are the exception (they preserve it).
         deck = parse_text(
             "---\nstyle: default\n---\n\n<!-- tpres transition=fade dur=5000 -->\n\nA\n\n"
             "---\n\nB\n",
@@ -186,11 +183,12 @@ class TestInkTools:
         session.feed_key("ctrl+p")
         session.feed_bytes(mouse(0, 10, 5))
         session.feed_bytes(mouse(0, 10, 5, press=False))
-        session.feed_key("n")
-        mid = session.current_canvas().text_grid()  # mid-transition frame
-        assert "•" in mid  # FR-ANIM-07: ink survives transitions
+        assert len(session.ink.strokes) == 1
+        session.feed_key("n")  # start the fade transition
+        assert session.ink.strokes == []
+        assert "•" not in session.current_canvas().text_grid()  # mid-transition
         session.clock = lambda: 6000.0  # transition done
-        assert "•" in session.current_canvas().text_grid()
+        assert "•" not in session.current_canvas().text_grid()
 
     def test_ink_survives_resize_via_reload(self) -> None:
         session = make_session()

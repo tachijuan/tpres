@@ -10,13 +10,13 @@ import pytest
 
 from tpres.cli import main
 
-DECK = """# Alpha
+DECK = """## Alpha
 
 alpha body
 
 ---
 
-# Beta
+## Beta
 
 beta body
 """
@@ -72,7 +72,10 @@ class TestPresentStartSlide:
         monkeypatch.setenv("TPRES_SLIDE", "2")
         assert main(["present", str(deck_file)]) == 0
         out = capsys.readouterr().out
-        assert "Beta" in out  # headless present renders the start slide once
+        # Headless present renders the start slide once. Assert on the body:
+        # level-1 headings render as FIGlet ASCII art (FR-RENDER-08), so the
+        # literal word "Beta" does not appear in the frame.
+        assert "beta body" in out
 
     def test_malformed_env_is_ignored(
         self, deck_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
@@ -86,6 +89,31 @@ class TestPresentStartSlide:
         assert "Alpha" in capsys.readouterr().out
 
 
+class TestPresentSizeFlag:
+    def test_invalid_size_is_a_usage_error(
+        self, deck_file: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        assert main(["present", str(deck_file), "--size", "big"]) == 2
+        assert "invalid size" in capsys.readouterr().err
+
+    def test_valid_size_presents_headless(
+        self, deck_file: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        # Headless (no terminal): the request stands unclamped.
+        assert main(["present", str(deck_file), "--size", "60x20"]) == 0
+        assert "alpha body" in capsys.readouterr().out
+
+    def test_size_flag_beats_frontmatter(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        path = tmp_path / "deck.md"
+        path.write_text(
+            "---\ntitle: T\nsize: 100x30\n---\n\n## Big\n\nbig body\n", encoding="utf-8"
+        )
+        assert main(["present", str(path), "--size", "40x12"]) == 0
+        assert "big body" in capsys.readouterr().out
+
+
 class TestEditCommand:
     def _fake_editor(self, tmp_path: Path, script: str) -> Path:
         editor = tmp_path / "fake_editor.sh"
@@ -97,7 +125,7 @@ class TestEditCommand:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
         path = tmp_path / "deck.md"
-        path.write_text("# One\n\n---\n\n<!-- slide-index: 2 -->\n\n# Two\n", encoding="utf-8")
+        path.write_text("## One\n\n---\n\n<!-- slide-index: 2 -->\n\n## Two\n", encoding="utf-8")
         editor = self._fake_editor(tmp_path, ": # valid deck: no-op save")
         monkeypatch.setenv("EDITOR", str(editor))
         assert main(["edit", str(path)]) == 0
@@ -120,7 +148,7 @@ class TestEditCommand:
             'if [ "$n" = 1 ]; then\n'
             '  printf "title: still broken\\n" >> "$1"\n'
             "else\n"
-            '  printf -- "\\n---\\n\\n# Fixed deck\\n" >> "$1"\n'
+            '  printf -- "\\n---\\n\\n## Fixed deck\\n" >> "$1"\n'
             "fi\n",
         )
         monkeypatch.setenv("EDITOR", str(editor))

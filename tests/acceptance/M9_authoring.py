@@ -91,7 +91,7 @@ def test_chained_deck_presents() -> None:
 title: Chained Deck
 ---
 
-# Home
+## Home
 
 ---
 
@@ -178,7 +178,7 @@ if [ "$n" = 1 ]; then
   printf 'title: still broken\\n' >> "$1"
 else
   printf -- '\\n---\\n\\n<!-- slide-index: 2 -->\\n\\n' >> "$1"
-  printf -- '# Alpha slide\\n\\n---\\n\\n# Beta slide\\n' >> "$1"
+  printf -- '## Alpha slide\\n\\n---\\n\\n## Beta slide\\n' >> "$1"
 fi
 """,
         )

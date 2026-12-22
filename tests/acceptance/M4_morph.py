@@ -64,7 +64,7 @@ title: M4 Acceptance
 
 <!-- tpres id=hero x=5 y=15 w=60 h=20 -->
 
-# Launch pad
+## Launch pad
 
 flowing paragraph text
 
@@ -74,11 +74,11 @@ flowing paragraph text
 
 <!-- tpres id=hero x=35 y=55 w=60 h=20 -->
 
-# Orbital insert
+## Orbital insert
 
 <!-- tpres x=50 y=5 w=40 h=15 -->
 
-# Destination
+## Destination
 """
 
 AMBIGUOUS_DECK = """---
