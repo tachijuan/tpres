@@ -550,7 +550,7 @@ Text appears as if etched by a precision laser beam.
 
 <!-- tpres transition=wipe dur=1000 -->
 
-# Summary
+# Summary: Directives
 
 ## What you can control
 
@@ -565,10 +565,23 @@ Text appears as if etched by a precision laser beam.
 - start= — independent | with-previous | after-previous
 - Combine with id= for Magic Move matching
 
-**Timing modes:**
-- independent (default) — delay from slide entry
-- with-previous — start at same time as previous element
-- after-previous — start after previous element completes
+---
+
+# Summary: Timing Modes
+
+## How animations coordinate
+
+**Independent** (default):
+- Each element starts after its own delay from slide entry
+- Use delay= to stagger animations manually
+
+**With previous:**
+- Element starts at the same time as the previous element
+- Use start=with-previous for synchronized reveals
+
+**After previous:**
+- Element starts after the previous element completes
+- Use start=after-previous for automatic chaining
 
 **Defaults:**
 - Style [transition] section sets deck-wide defaults
