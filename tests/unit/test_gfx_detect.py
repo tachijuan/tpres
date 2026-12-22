@@ -41,6 +41,38 @@ class TestDetection:
         gfx = detect_gfx(env={"TMUX": "/tmp/sock,1,0"}, size=(80, 24))
         assert gfx.tmux
 
+    def test_tmux_masks_term_program_probes_iterm(self) -> None:
+        """Inside tmux, TERM_PROGRAM=tmux; probe ITERM_SESSION_ID to detect iTerm2."""
+        env = {
+            "TMUX": "/tmp/tmux-501/default,123,0",
+            "TERM_PROGRAM": "tmux",
+            "ITERM_SESSION_ID": "w0t0p0:12345678-1234-1234-1234-123456789012",
+        }
+        support = detect_gfx(env=env)
+        assert support.protocol == "iterm2"
+        assert support.tmux is True
+
+    def test_tmux_probes_wezterm(self) -> None:
+        """Inside tmux, probe WEZTERM_PANE to detect WezTerm."""
+        env = {
+            "TMUX": "/tmp/tmux-501/default,123,0",
+            "TERM_PROGRAM": "tmux",
+            "WEZTERM_PANE": "0",
+        }
+        support = detect_gfx(env=env)
+        assert support.protocol == "kitty"
+        assert support.tmux is True
+
+    def test_tmux_probes_kitty(self) -> None:
+        """Inside tmux, probe KITTY_WINDOW_ID to detect kitty."""
+        env = {
+            "TMUX": "/tmp/tmux-501/default,123,0",
+            "TERM_PROGRAM": "tmux",
+            "KITTY_WINDOW_ID": "1",
+        }
+        support = detect_gfx(env=env)
+        assert support.protocol == "kitty"
+
     def test_size_recorded(self) -> None:
         gfx = detect_gfx(env={}, size=(120, 40))
         assert (gfx.width, gfx.height) == (120, 40)

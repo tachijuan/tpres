@@ -32,6 +32,22 @@ _TERM_PROGRAM_PROTOCOL: dict[str, str] = {
     "vscode": "iterm2",  # VS Code integrated terminal (matrix: iterm2 only)
 }
 
+# When running inside tmux, TERM_PROGRAM becomes "tmux", masking the real
+# terminal. Probe common terminal signals that survive tmux wrapping.
+def _detect_via_tmux(environment: Mapping[str, str]) -> str | None:
+    """Detect the host terminal when TERM_PROGRAM=tmux masks it."""
+    # WezTerm sets WEZTERM_PANE
+    if environment.get("WEZTERM_PANE"):
+        return "kitty"
+    # kitty/Kitty-based terminals: KITTY_WINDOW_ID (though not always exported)
+    if environment.get("KITTY_WINDOW_ID"):
+        return "kitty"
+    # iTerm2 sets ITERM_SESSION_ID
+    if environment.get("ITERM_SESSION_ID"):
+        return "iterm2"
+    # Ghostty: no specific env var yet; falls through to halfblock
+    return None
+
 # TERM_PROGRAMs known to support truecolor even without COLORTERM set.
 _TRUECOLOR_PROGRAMS = frozenset(_TERM_PROGRAM_PROTOCOL)
 
@@ -68,6 +84,9 @@ def detect_gfx(
         # FR-RENDER-04: TPRES_GFX forces a path; an unknown value degrades to
         # half-block (NFR-07) rather than failing.
         protocol = forced if forced in PROTOCOL_CHAIN else "halfblock"
+    elif term_program == "tmux" or (tmux and term_program not in _TERM_PROGRAM_PROTOCOL):
+        # Inside tmux, TERM_PROGRAM may be masked; probe for the real terminal.
+        protocol = _detect_via_tmux(environment) or "halfblock"
     else:
         protocol = _TERM_PROGRAM_PROTOCOL.get(term_program, "halfblock")
 

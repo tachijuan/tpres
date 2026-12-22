@@ -67,7 +67,16 @@ class TestGfxWiring:
         assert session.gfx is gfx
         assert session.current_canvas().image_payloads()
 
-    def test_default_halfblock_stores_no_payload(self, deck_dir: Path) -> None:
+    def test_default_halfblock_stores_no_payload(
+        self, deck_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Clear env vars that would trigger iTerm2/kitty detection
+        monkeypatch.delenv("TERM_PROGRAM", raising=False)
+        monkeypatch.delenv("TPRES_GFX", raising=False)
+        monkeypatch.delenv("ITERM_SESSION_ID", raising=False)
+        monkeypatch.delenv("WEZTERM_PANE", raising=False)
+        monkeypatch.delenv("KITTY_WINDOW_ID", raising=False)
+
         deck = parse_text(image_deck(deck_dir), file="d.md", deck_dir=deck_dir)
         session = Session(deck, clock=FakeClock())
         assert not session.current_canvas().image_payloads()
