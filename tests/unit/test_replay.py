@@ -56,15 +56,27 @@ class TestReadCast:
             ('{"version": 2, "width": 1}\n', "width"),
             ("not json\n", "header"),
             ('{"version": 2, "width": 4, "height": 2}\n{"type": "o"}\n', "'t'"),
-            ('{"version": 2, "width": 4, "height": 2}\n{"t": 0, "type": "x"}\n', "type"),
+            ('{"version": 2, "width": 4, "height": 2}\n{"t": null, "type": "o"}\n', "'t'"),
             ('{"version": 2, "width": 4, "height": 2}\n{"t": "z", "type": "o"}\n', "'t'"),
-            ('{"version": 2, "width": 4, "height": 2}\n[1, 2]\n', "object"),
+            ('{"version": 2, "width": 4, "height": 2}\n[1]\n', "tuple"),
+            ('{"version": 2, "width": 4, "height": 2}\n5\n', "object"),
         ],
     )
     def test_malformed_casts_raise_cast_error(self, text: str, needle: str) -> None:
         with pytest.raises(CastError) as excinfo:
             parse_cast(text)
         assert needle in str(excinfo.value)
+
+    def test_unknown_event_codes_are_skipped(self) -> None:
+        # The v2 spec tells players to ignore unrecognized codes; asciinema
+        # 3.x writes an "x" exit notification into v2 output.
+        text = (
+            '{"version": 2, "width": 4, "height": 2}\n'
+            '[0.0, "o", "hi"]\n'
+            '[0.5, "x", "0"]\n'
+        )
+        _header, events = parse_cast(text)
+        assert [event.kind for event in events] == ["o"]
 
     def test_error_reports_the_line_number(self) -> None:
         with pytest.raises(CastError, match="line 5"):

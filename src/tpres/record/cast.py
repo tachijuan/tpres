@@ -1,10 +1,11 @@
 """Asciicast v2 NDJSON writer — the ``CastSink`` (FR-RECORD-03).
 
-An asciicast v2 file is one JSON object per line:
+An asciicast v2 file is one JSON value per line (the asciinema v2 spec,
+https://docs.asciinema.org/manual/asciicast/v2/):
 
-- a header ``{"version": 2, "width": W, "height": H, "timestamp": T,
-  "title": ..., "command": ...}``,
-- then events ``{"t": <seconds since start>, "type": "o", "data": ...}``.
+- a header object ``{"version": 2, "width": W, "height": H,
+  "timestamp": T, "title": ..., "command": ...}``,
+- then events as 3-tuples ``[<seconds since start>, "o", <data>]``.
 
 :class:`CastSink` implements the same :class:`~tpres.record.sink.FrameSink`
 protocol as :class:`~tpres.record.sink.TerminalSink`, so interactive mode and
@@ -37,12 +38,16 @@ CAST_VERSION = 2  # FR-RECORD-03
 def encode_event(t_seconds: float, data: str) -> str:
     """One output event as an NDJSON line (the writer owns escaping, FR-RECORD-03).
 
+    The v2 spec's event form is the 3-tuple ``[time, code, data]`` — object
+    events (``{"t": ..., "type": ...}``) parse under tpres but are rejected
+    by ``asciinema play``, so the writer emits tuples.
+
     ``json.dumps`` with the default ``ensure_ascii=True`` escapes every
     control character (``\\n``, ``\\t``, ``\\x00``, ...), quotes, backslashes,
     and non-ASCII code points, so the line is always single-line valid JSON
     regardless of the payload's content.
     """
-    return json.dumps({"t": t_seconds, "type": "o", "data": data})
+    return json.dumps([t_seconds, "o", data])
 
 
 def encode_header(
@@ -53,13 +58,18 @@ def encode_header(
     title: str = "",
     command: str = "tpres export",
 ) -> str:
-    """The asciicast v2 header line (FR-RECORD-03)."""
+    """The asciicast v2 header line (FR-RECORD-03).
+
+    The timestamp is an integer unix time: asciinema's v2 parser types it
+    ``u64`` and rejects a float literal ("not a v1, v2, v3 file"), so the
+    float clock value is truncated here.
+    """
     return json.dumps(
         {
             "version": CAST_VERSION,
             "width": width,
             "height": height,
-            "timestamp": timestamp,
+            "timestamp": int(timestamp),
             "title": title,
             "command": command,
         }

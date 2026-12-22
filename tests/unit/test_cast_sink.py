@@ -23,7 +23,7 @@ class TestHeader:
             "version": CAST_VERSION,
             "width": 80,
             "height": 24,
-            "timestamp": 1.5,
+            "timestamp": 1,  # integer unix time — asciinema types it u64
             "title": "",
             "command": "tpres export",
         }
@@ -53,14 +53,14 @@ class TestEvents:
         lines = out.getvalue().decode().splitlines()
         assert len(lines) == 2
         event = json.loads(lines[1])
-        assert event == {"t": 0.5, "type": "o", "data": "\x1b[HK"}
+        assert event == [0.5, "o", "\x1b[HK"]  # v2 spec: [time, code, data]
 
     def test_delta_takes_precedence(self) -> None:
         out = io.BytesIO()
         sink = CastSink(out, clock=lambda: 1.0)
         sink.frame(b"FULL", b"DELTA")
         event = json.loads(out.getvalue().decode())
-        assert event["data"] == "DELTA"
+        assert event[2] == "DELTA"
 
     def test_empty_payloads_write_nothing(self) -> None:
         out = io.BytesIO()
@@ -76,7 +76,7 @@ class TestEvents:
         sink = CastSink(out)
         sink.frame(b"X", None)
         event = json.loads(out.getvalue().decode())
-        assert event["t"] > 0
+        assert event[0] > 0
 
     def test_every_line_is_single_line_ndjson(self) -> None:
         out = io.BytesIO()
@@ -111,7 +111,7 @@ class TestEvents:
 class TestHelpers:
     def test_encode_event_shape(self) -> None:
         line = encode_event(1.25, "hello")
-        assert json.loads(line) == {"t": 1.25, "type": "o", "data": "hello"}
+        assert json.loads(line) == [1.25, "o", "hello"]
 
     def test_encode_header_shape(self) -> None:
         header = json.loads(encode_header(10, 5, timestamp=2.0, title="T", command="C"))

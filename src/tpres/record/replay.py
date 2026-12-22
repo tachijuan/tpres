@@ -96,8 +96,35 @@ def parse_cast(text: str) -> tuple[CastHeader, list[CastEvent]]:
             obj = json.loads(line)
         except json.JSONDecodeError as exc:
             raise CastError(f"line {number}: invalid JSON ({exc.msg})") from exc
-        if not isinstance(obj, dict):
-            raise CastError(f"line {number}: expected a JSON object")
+        event = _parse_event(obj, number)
+        if event is not None:
+            events.append(event)
+    return header, events
+
+
+#: Event codes tpres acts on. Others are skipped, not errors: the v2 spec
+#: tells players to ignore unrecognized codes for forward compatibility
+#: (asciinema 3.x, for one, writes an "x" exit notification).
+_EVENT_CODES = ("o", "r", "m", "H", "resize")
+
+
+def _parse_event(obj: object, number: int) -> CastEvent | None:
+    """One event line → a :class:`CastEvent`, or ``None`` to skip it.
+
+    The spec form is the 3-tuple ``[time, code, data]``; tpres pre-v0.3.4
+    wrote objects (``{"t": ..., "type": ..., "data": ...}``) — old recordings
+    still replay. Unknown event codes are skipped per the spec.
+    """
+    if isinstance(obj, list):
+        if len(obj) < 2:
+            raise CastError(f"line {number}: event tuple needs [time, code, ...]")
+        try:
+            t = float(obj[0])
+        except (TypeError, ValueError) as exc:
+            raise CastError(f"line {number}: event time is not a number") from exc
+        kind = str(obj[1])
+        data: object = obj[2] if len(obj) > 2 else ""
+    elif isinstance(obj, dict):
         if "t" not in obj or "type" not in obj:
             raise CastError(f"line {number}: event missing 't' or 'type'")
         try:
@@ -105,10 +132,12 @@ def parse_cast(text: str) -> tuple[CastHeader, list[CastEvent]]:
         except (TypeError, ValueError) as exc:
             raise CastError(f"line {number}: event 't' is not a number") from exc
         kind = str(obj["type"])
-        if kind not in ("o", "r", "m", "H", "resize"):
-            raise CastError(f"line {number}: unknown event type {kind!r}")
-        events.append(CastEvent(t=t, kind=kind, data=obj.get("data", "")))
-    return header, events
+        data = obj.get("data", "")
+    else:
+        raise CastError(f"line {number}: expected a JSON object or event tuple")
+    if kind not in _EVENT_CODES:
+        return None
+    return CastEvent(t=t, kind=kind, data=data)
 
 
 def _parse_header(line: str, number: int) -> CastHeader:

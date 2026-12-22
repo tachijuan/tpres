@@ -31,6 +31,7 @@ import io
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import struct
@@ -138,8 +139,9 @@ def test_cast_sink() -> None:
             ok = False
     check(ok, "every line is valid NDJSON")
     events = [json.loads(line) for line in lines[1:]]
-    check(all(e.get("type") == "o" for e in events), "events are output events")
-    times = [e["t"] for e in events]
+    # v2 spec events are [time, code, data] tuples (asciinema plays them).
+    check(all(isinstance(e, list) and e[1] == "o" for e in events), "events are output tuples")
+    times = [e[0] for e in events]
     check(times == sorted(times), "event timestamps are monotonic")
 
     # The writer owns escaping: hostile payloads round-trip byte-exactly.
@@ -148,7 +150,7 @@ def test_cast_sink() -> None:
     for payload in HOSTILE:
         sink.frame(payload, None)
     sink.end()
-    round_tripped = [json.loads(line)["data"] for line in out.getvalue().decode().splitlines()]
+    round_tripped = [json.loads(line)[2] for line in out.getvalue().decode().splitlines()]
     expected = [p.decode("utf-8", errors="surrogateescape") for p in HOSTILE]
     check(round_tripped == expected, "hostile payloads round-trip through JSON escaping")
     check(
@@ -351,37 +353,105 @@ def test_asciinema_compatibility() -> None:
     if asciinema is None:
         print("  [skip] asciinema binary not installed — live-rec check deferred (NFR-01/07)")
         return
+    # The rec CLI differs across asciinema generations: 2.x takes
+    # `--yes <file> -- <command>` on pipes; 3.x takes `-c "<command>"` and
+    # requires a *controlling* terminal (a bare pty is not enough — it needs
+    # setsid + TIOCSCTTY), and defaults to v3 output. Pick by major.
+    version_out = subprocess.run(
+        [asciinema, "--version"], capture_output=True, text=True
+    ).stdout
+    match = re.search(r"(\d+)", version_out)
+    major = int(match.group(1)) if match else 2
     with tempfile.TemporaryDirectory(prefix="m8-acceptance-") as tmp:
         cast = Path(tmp) / "live.cast"
-        try:
-            rec = subprocess.run(
-                [
-                    asciinema,
-                    "rec",
-                    "--yes",
-                    "--quiet",
-                    str(cast),
-                    "--",
-                    sys.executable,
-                    "-m",
-                    "tpres.cli",
-                    "present",
-                    str(REPO / "examples" / "basic.md"),
-                ],
-                capture_output=True,
-                cwd=str(REPO),
-                env=_env(),
-                input=b"q",
-                timeout=30,
-            )
-        except subprocess.TimeoutExpired:
-            check(False, "asciinema rec of a live present run exits 0 (timed out)")
-            return
-        check(rec.returncode == 0, "asciinema rec of a live present run exits 0")
+        deck = str(REPO / "examples" / "basic.md")
+        command = f"{sys.executable} -m tpres.cli present {deck}"
+        code = _run_rec(asciinema, cast, deck, command, major)
+        check(code == 0, "asciinema rec of a live present run exits 0")
         if cast.exists():
             header, events = read_cast(cast)
             check(header.version == 2, "the live recording is asciicast v2")
             check(len(events) > 0, "the live recording captured events")
+
+
+def _run_rec(asciinema: str, cast: Path, deck: str, command: str, major: int) -> int:
+    """Run `asciinema rec` of a present session; return its exit code.
+
+    Drives the presentation with repeated "q" keys until the recorder exits.
+    """
+    if major >= 3:
+        master, slave = pty.openpty()
+        # A real window size so the recording header carries 80x24.
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+
+        def _preexec() -> None:
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        proc = subprocess.Popen(
+            [
+                asciinema,
+                "rec",
+                "--quiet",
+                "--overwrite",
+                "-f",
+                "asciicast-v2",
+                "-c",
+                command,
+                str(cast),
+            ],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=str(REPO),
+            preexec_fn=_preexec,
+        )
+        os.close(slave)
+        os.set_blocking(master, False)
+        deadline = time.time() + 30
+        last_q = 0.0
+        try:
+            while time.time() < deadline and proc.poll() is None:
+                readable, _, _ = select.select([master], [], [], 0.1)
+                if readable:
+                    try:
+                        os.read(master, 1 << 16)
+                    except OSError:
+                        break
+                now = time.time()
+                if now - (deadline - 30) > 2.5 and now - last_q > 0.7:
+                    try:
+                        os.write(master, b"q")
+                    except OSError:
+                        pass
+                    last_q = now
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+                return -1
+            return proc.returncode
+        finally:
+            os.close(master)
+    return subprocess.run(
+        [
+            asciinema,
+            "rec",
+            "--yes",
+            "--quiet",
+            str(cast),
+            "--",
+            sys.executable,
+            "-m",
+            "tpres.cli",
+            "present",
+            deck,
+        ],
+        capture_output=True,
+        cwd=str(REPO),
+        env=_env(),
+        input=b"q",
+        timeout=30,
+    ).returncode
 
 
 def test_unit_suites() -> None:

@@ -52,10 +52,10 @@ def _roundtrip(payload: bytes) -> str:
     line = lines[0]
     assert "\r" not in line
     event = json.loads(line)
-    assert event["type"] == "o"
-    assert event["t"] == 0.0
+    assert isinstance(event, list) and event[1] == "o"  # v2 spec: [time, code, data]
+    assert event[0] == 0.0
     # surrogateescape decode → the payload's lossy utf-8 string form
-    return event["data"]
+    return event[2]
 
 
 @pytest.mark.parametrize("payload", SYSTEMATIC_PAYLOADS, ids=range(len(SYSTEMATIC_PAYLOADS)))
@@ -97,7 +97,7 @@ def test_generated_fuzz_round_trips() -> None:
     assert len(lines) == len(payloads) + 1
     for line, payload in zip(lines[:-1], payloads, strict=True):
         event = json.loads(line)
-        assert event["data"] == payload.decode("utf-8", errors="surrogateescape")
+        assert event[2] == payload.decode("utf-8", errors="surrogateescape")
 
 
 def test_no_raw_control_characters_in_the_stream() -> None:
