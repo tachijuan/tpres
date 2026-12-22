@@ -87,9 +87,11 @@ class SlideListState:
 def _panel_style(style: Style) -> tuple[TextStyle, TextStyle, TextStyle]:
     """(border, title, body) text styles derived from the style palette."""
     palette = style.palette
-    border = TextStyle(fg=palette.placeholder)
-    title = TextStyle(fg=palette.accent, attrs=Attrs.BOLD)
-    body = TextStyle(fg=palette.text)
+    # Use a dark background to make overlays opaque (block text behind)
+    overlay_bg = (0x1C, 0x1C, 0x1C)  # dark gray background
+    border = TextStyle(fg=palette.placeholder, bg=overlay_bg)
+    title = TextStyle(fg=palette.accent, bg=overlay_bg, attrs=Attrs.BOLD)
+    body = TextStyle(fg=palette.text, bg=overlay_bg)
     return border, title, body
 
 
