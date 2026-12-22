@@ -129,7 +129,14 @@ def test_degradation(workspace: Path) -> None:
     os.environ.pop("TPRES_GFX", None)
     # Unknown terminal → half-block default.
     # Filter out terminal-identifying env vars that would trigger detection.
-    exclude = ("TERM_PROGRAM", "TPRES_GFX", "ITERM_SESSION_ID", "WEZTERM_PANE", "KITTY_WINDOW_ID")
+    exclude = (
+        "TERM_PROGRAM",
+        "TPRES_GFX",
+        "ITERM_SESSION_ID",
+        "LC_TERMINAL",
+        "WEZTERM_PANE",
+        "KITTY_WINDOW_ID",
+    )
     env = {k: v for k, v in os.environ.items() if k not in exclude}
     gfx = detect_gfx(env=env, size=(80, 24))
     check(gfx.protocol == "halfblock", "unknown terminal defaults to half-block")

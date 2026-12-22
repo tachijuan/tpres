@@ -13,9 +13,10 @@ payload set changes, FR-RENDER-06).
 Protocol image payloads (FR-RENDER-03): :meth:`Canvas.blit_image` stores an
 :class:`~tpres.canvas.image.ImageBlit` reference; when frames are serialized
 with a :class:`~tpres.gfx.protocol.FrameEncoder` whose protocol is not
-half-block, each *new or changed* blit emits its protocol payload at its
-rect (after the row's cells, so the payload paints over them). An unchanged
-payload persists in the terminal and is not re-emitted by later diffs.
+half-block, each *new or changed* blit emits its protocol payload **after all
+cell writes** (iTerm2 clips inline images when cell content is written over
+their lines afterwards — field test matrix, v0.1.4). An unchanged payload
+persists in the terminal and is not re-emitted by later diffs.
 """
 
 from __future__ import annotations
@@ -298,8 +299,13 @@ class Canvas:
         """Full repaint: home cursor, then every row with batched SGR (FR-RENDER-06).
 
         Deterministic output: identical canvas ⇒ identical bytes (NFR-05).
-        With a protocol *encoder* and stored image blits, each payload is
-        emitted at its rect after its row's cells (FR-RENDER-03).
+        With a protocol *encoder* and stored image blits, payloads are emitted
+        **after every row write** (FR-RENDER-03): iTerm2 clips an inline image
+        when cell content is written over the lines it occupies afterwards —
+        an image emitted inline mid-row-stream is cut to the rows written
+        after it, even seconds later (field test matrix, v0.1.4). Each payload
+        repositions the cursor to its own rect, so emitting last is
+        position-safe.
         """
         out = bytearray(b"\x1b[H")
         current = ""  # active SGR sequence, "" means "unknown/reset"
@@ -315,9 +321,10 @@ class Canvas:
                     current = sgr
                 char = cell.char if cell.char else " "
                 out += char.encode()
-            out += self._payload_bytes(encoder, payloads.get(y, ()))
         if current:
             out += b"\x1b[0m"
+        for y in sorted(payloads):
+            out += self._payload_bytes(encoder, payloads[y])
         return bytes(out)
 
     def diff(self, prev: Canvas, encoder: FrameEncoder | None = None) -> bytes:
@@ -329,6 +336,8 @@ class Canvas:
         FR-RENDER-06: protocol payloads are emitted for image blits that are
         new or changed vs *prev*; a payload the terminal already shows
         persists across frames, so unchanged images are not re-emitted.
+        Payloads are emitted after all cell writes — see :meth:`render` for
+        why (iTerm2 clips images when cells are written over them later).
         """
         if prev._width != self._width or prev._height != self._height:
             return self.render(encoder)
@@ -358,13 +367,10 @@ class Canvas:
                 out += char.encode()
                 cursor_x = x + 1
                 cursor_y = y
-            if y in payloads:
-                out += self._payload_bytes(encoder, payloads[y])
-                current = ""  # payload emission leaves SGR state unknown
-                cursor_x = -1
-                cursor_y = -1
         if out and current:
             out += b"\x1b[0m"
+        for y in sorted(payloads):
+            out += self._payload_bytes(encoder, payloads[y])
         return bytes(out)
 
     def _payload_rows(self, encoder: FrameEncoder | None) -> dict[int, list[ImageBlit]]:

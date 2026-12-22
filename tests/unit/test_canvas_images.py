@@ -63,7 +63,36 @@ class TestPayloadSerialization:
         canvas = Canvas(20, 6)
         canvas.blit_image(img(), 1, 1, 4, 2)
         out = canvas.render(encoder)
-        assert b"\x1b]1337;File=" in out and out.endswith(b"\x1b[0m")
+        assert b"\x1b]1337;File=" in out
+
+    def test_payloads_emitted_after_all_cell_writes(self) -> None:
+        """Regression (field test matrix, v0.1.4): iTerm2 clips an inline
+        image when cell content is written over its lines afterwards, so
+        payloads must ride AFTER the full row stream — never inline."""
+        encoder = FrameEncoder(protocol=get_protocol("iterm2"))
+        canvas = Canvas(20, 6)
+        canvas.blit_image(img(), 1, 1, 4, 2)
+        out = canvas.render(encoder)
+        osc = out.index(b"\x1b]1337;File=")
+        # The last row (y=5) is positioned after every cell write; the
+        # payload must come after it.
+        last_row_move = out.rindex(b"\x1b[6;1H")
+        assert osc > last_row_move
+        assert out.endswith(b"\x07")  # payload terminates the frame
+
+    def test_diff_payload_after_cell_writes(self) -> None:
+        encoder = FrameEncoder(protocol=get_protocol("iterm2"))
+        canvas = Canvas(20, 6)
+        canvas.blit_text("a", 0, 0)
+        prev = canvas.copy()
+        canvas.blit_text("b", 10, 4)  # a real cell change to diff against
+        canvas.blit_image(img(), 5, 2, 4, 2)
+        delta = canvas.diff(prev, encoder)
+        osc = delta.index(b"\x1b]1337;File=")
+        # The changed cell (row 4, col 10 → 1-based 5;11) precedes payload.
+        cell_move = delta.index(b"\x1b[5;11H")
+        assert osc > cell_move
+        assert delta.endswith(b"\x07")
 
     def test_sixel_payload_wrapped_under_tmux(self) -> None:
         encoder = FrameEncoder(protocol=get_protocol("sixel"), tmux=True)
