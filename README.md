@@ -164,10 +164,9 @@ size: 120x40
 ```
 
 The CLI flag beats the frontmatter. Larger canvases are fully supported —
-text rewraps, layouts and overlays reflow, and FIGlet titles scale up to
-fill the terminal width (integer scaling, aspect preserved; a title that
-already fits is left alone). (`tpres export --size` sets the fixed virtual
-size of a recording; recordings default to 80x24 for portability.)
+text rewraps, layouts and overlays reflow, and FIGlet titles have room to
+breathe. (`tpres export --size` sets the fixed virtual size of a recording;
+recordings default to 80x24 for portability.)
 
 ## Deck syntax
 

@@ -142,33 +142,6 @@ def render_figlet(text: str, font: str = "standard") -> list[str] | None:
     return lines or None
 
 
-def scale_figlet(lines: list[str], max_width: int, max_height: int) -> list[str]:
-    """Scale figlet ASCII art up to use the available canvas (FR-RENDER-08).
-
-    A pyfiglet font renders at a fixed size, so on a large terminal titles
-    would otherwise occupy a small corner. Each glyph cell becomes an integer
-    multiple of its base size (columns duplicated horizontally, the whole art
-    repeated vertically per band), so the result stays crisp at any scale and
-    the aspect ratio is preserved. The largest factor that fits both
-    *max_width* and *max_height* is chosen; the art is returned unchanged
-    when only 1x fits.
-    """
-    if not lines or max_width <= 0 or max_height <= 0:
-        return lines
-    art_w = max((len(line) for line in lines), default=0)
-    art_h = len(lines)
-    if art_w <= 0 or art_h <= 0:
-        return lines
-    factor = min(max_width // art_w, max_height // art_h)
-    if factor <= 1:
-        return lines
-    scaled: list[str] = []
-    for _ in range(factor):
-        for line in lines:
-            scaled.append("".join(ch * factor for ch in line))
-    return scaled
-
-
 def highlight_lines(
     source: str, lang: str | None, hook: HighlightHook | None, base: TextStyle
 ) -> list[list[tuple[str, TextStyle]]]:

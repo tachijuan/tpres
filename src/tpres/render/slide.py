@@ -35,14 +35,7 @@ from tpres.diagrams.registry import DiagramRegistry, DiagramRender, default_regi
 from tpres.gfx.halfblock import rasterize_halfblock
 from tpres.gfx.protocol import get_protocol
 from tpres.render.layout import ContentArea, content_area, percent_rect, split_placed
-from tpres.render.text import (
-    HighlightHook,
-    highlight_lines,
-    render_figlet,
-    scale_figlet,
-    wrap_spans,
-    wrap_text,
-)
+from tpres.render.text import HighlightHook, highlight_lines, render_figlet, wrap_spans, wrap_text
 from tpres.style.loader import load_style
 from tpres.style.model import Style
 
@@ -439,13 +432,6 @@ class SlideRenderer:
         if element.kind is ElementKind.FIGLET:
             figlet = render_figlet(element.text, font=self._effective.title_font)
             if figlet is not None:
-                # Scale up to fill the canvas: a fixed-size font would leave
-                # large terminals mostly empty. The factor is bounded by the
-                # content area in both dimensions (aspect preserved); content
-                # below an oversized title clips, as with any overflowing
-                # slide.
-                area = content_area(self.width, self.height, margin=self._effective.margin)
-                figlet = scale_figlet(figlet, width, max(area.h, 1))
                 style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
                 return [[(line, style)] for line in figlet]
             style = TextStyle(fg=self._accent, attrs=Attrs.BOLD)
