@@ -206,6 +206,7 @@ class Session:
     _slide_list: SlideListState | None = field(default=None, init=False, repr=False)
     _pending_exit: bool = False
     _message: str = ""
+    _message_clear_ms: float = 0.0  # when to auto-clear the status message
     _decoder: KeyDecoder = field(default_factory=KeyDecoder)
     _renderer: SlideRenderer = field(init=False)
     _tte_adapter: TteAdapter = field(init=False, repr=False)
@@ -584,9 +585,20 @@ class Session:
                 canvas.set(x, y, cell)
 
     def _draw_message(self, canvas: Canvas) -> None:
+        now = self._now_ms()
+        # Auto-clear message after 1 second (1000ms)
+        if self._message and now >= self._message_clear_ms:
+            self._message = ""
+        if not self._message:
+            return
         style = TextStyle(fg=(0x1C, 0x1C, 0x1C), bg=(0xFF, 0xD7, 0x5F))
         text = f" {self._message} "[: canvas.width]
         canvas.blit_text(text.ljust(canvas.width), 0, max(canvas.height - 2, 0), style)
+
+    def _set_message(self, message: str) -> None:
+        """Set a status message that auto-clears after 1 second."""
+        self._message = message
+        self._message_clear_ms = self._now_ms() + 1000.0
 
     # -- input -------------------------------------------------------------
 
@@ -828,7 +840,7 @@ class Session:
                 return True
             if self.index > 0 or self.black or self.white:
                 self._pending_exit = True
-                self._message = "Press Esc again to end the presentation"
+                self._set_message("Press Esc again to end the presentation")
                 return False
             return True
         elif action == "quit":
@@ -841,13 +853,13 @@ class Session:
         elif action in ("laser", "pen", "arrow", "eraser"):
             # FR-NAV-01 + FR-ANIM-07: select/deselect the ink tool.
             tool = self.ink.toggle_tool(action)
-            self._message = f"{action} {'on' if tool else 'off'}"
+            self._set_message(f"{action} {'on' if tool else 'off'}")
         elif action == "erase-ink":
             # FR-NAV-01: E erases all ink.
             self.ink.clear()
-            self._message = "ink erased"
+            self._set_message("ink erased")
         elif action in _LATER_MILESTONE:
-            self._message = f"{action} arrives in {_LATER_MILESTONE[action]}"
+            self._set_message(f"{action} arrives in {_LATER_MILESTONE[action]}")
         return False
 
     # -- live reload (FR-EDIT-04) -------------------------------------------
