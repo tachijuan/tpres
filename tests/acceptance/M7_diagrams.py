@@ -212,7 +212,7 @@ def test_rendered_diagram() -> None:
         plugin = FakePlugin(name="fd2", languages=("d2",))
         registry.register(plugin)
         renderer = SlideRenderer(60, 20, RenderOptions(), diagrams=registry)
-        deck = parse_text("# Title\n\n```d2\na -> b\n```\n\nAFTER\n", file="m7.md")
+        deck = parse_text("## Title\n\n```d2\na -> b\n```\n\nAFTER\n", file="m7.md")
         canvas = renderer.render(deck, deck.slides[0], 0)
         grid = canvas.text_grid()
         check(any(glyph in grid for glyph in BLOCKS), "diagram pixels reach the canvas")

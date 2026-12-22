@@ -63,7 +63,7 @@ def _renderer(registry: DiagramRegistry, **kwargs) -> SlideRenderer:
     return SlideRenderer(60, 20, RenderOptions(), diagrams=registry, **kwargs)
 
 
-DECK = "# Title\n\n```d2\na -> b\n```\n\nAFTER\n"
+DECK = "## Title\n\n```d2\na -> b\n```\n\nAFTER\n"
 
 
 class TestRenderedDiagram:

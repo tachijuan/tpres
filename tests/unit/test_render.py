@@ -6,6 +6,7 @@ from tpres.canvas.cell import Attrs, TextStyle
 from tpres.deck.parser import parse_text
 from tpres.render.layout import content_area, percent_rect, split_placed
 from tpres.render.slide import CODE_FG, RenderOptions, SlideRenderer
+from tpres.render.text import scale_figlet
 
 
 def render(markdown: str, width: int = 60, height: int = 16, **option_kwargs) -> str:
@@ -63,6 +64,46 @@ class TestSlideRendering:
     def test_figlet_failure_degrades_to_text(self) -> None:
         grid = render("<!-- tpres layout=title -->\n\nHi\n", title_font="no-such-font-xyz")
         assert "Hi" in grid  # plain-text fallback (NFR-07)
+
+    def test_figlet_scales_up_on_a_large_canvas(self) -> None:
+        # FR-RENDER-08: figlet art fills the available width — a small canvas
+        # keeps the base font, a large one scales the glyphs up (integer
+        # factor bounded by the content area: 196w//58 = 3x here).
+        small = render("# Hello World\n", width=80, height=24)
+        large = render("# Hello World\n", width=200, height=50)
+
+        def art_width(grid: str) -> int:
+            # Exclude the status-bar row (spans the full canvas) and measure
+            # to the last painted cell, not the padded row length.
+            rows = [line for line in grid.splitlines()[:-1] if line.strip()]
+            return max((len(line.rstrip()) for line in rows), default=0)
+
+        small_w, large_w = art_width(small), art_width(large)
+        assert large_w > 2 * small_w  # scaled up, not the base font
+        assert large_w <= 200 - 4  # still inside the margins
+
+    def test_figlet_stays_at_base_font_when_it_fits(self) -> None:
+        # A title that already fills the width is not scaled down or up.
+        grid = render("# Hello World\n", width=80, height=24)
+        assert "#" not in grid.splitlines()[0]  # figlet art present, unscaled
+
+    def test_scale_figlet_duplicates_glyphs(self) -> None:
+        # Each glyph cell becomes a factor×factor block: "ab" at 3x is
+        # "aaa"+"bbb", and the whole art repeats vertically per band.
+        out = scale_figlet(["ab", "cd"], 6, 10)  # width factor 3, height 5 → 3
+        assert out == ["aaabbb", "cccddd"] * 3
+        assert len(out) == 2 * 3
+
+    def test_scale_figlet_height_budget_caps_the_factor(self) -> None:
+        out = scale_figlet(["ab"], 100, 4)  # width would allow 50, height 4
+        assert len(out) == 4
+        assert out[0] == "aaaabbbb"
+
+    def test_scale_figlet_returns_art_unchanged_at_1x(self) -> None:
+        art = ["| |", "|_|"]
+        assert scale_figlet(art, 3, 10) == art  # only 1x fits the width
+        assert scale_figlet(art, 10, 1) == art  # only 1x fits the height
+        assert scale_figlet([], 10, 10) == []
 
     def test_code_element_uses_code_color(self) -> None:
         deck = parse_text("```python\nx = 1\n```\n")

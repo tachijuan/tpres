@@ -561,6 +561,9 @@ configurable via the style's [typography] section.
 The heading above is rendered in FIGlet style. This works with any
 heading level (# through ######).
 
+Titles automatically scale up to fill the terminal width — enlarge the
+window and watch the art grow with it (integer scaling, aspect preserved).
+
 ---
 
 <!-- tpres transition=fade dur=800 -->
