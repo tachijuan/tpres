@@ -5,7 +5,7 @@ style: default
 
 <!-- tpres transition=fade dur=1200 -->
 
-# Welcome to Timing Control
+## Welcome to Timing Control
 
 <!-- tpres anim=fade-in dur=800 delay=400 -->
 
@@ -27,7 +27,7 @@ def precise_timing():
 
 <!-- tpres transition=fade dur=2000 -->
 
-# Slow Fade In
+## Slow Fade In
 
 This slide has a 2-second fade transition, even though the previous
 slide used a quick 300ms wipe.
@@ -36,7 +36,7 @@ slide used a quick 300ms wipe.
 
 <!-- tpres transition=wipe dur=300 -->
 
-# Quick Wipe
+## Quick Wipe
 
 This slide appeared with a fast 300ms wipe transition, demonstrating how
 transition speed can be tuned per slide for dramatic effect or snappy pacing.
@@ -46,7 +46,7 @@ creates rhythm in your presentation.
 
 ---
 
-# Element Animation Timing
+## Element Animation Timing
 
 ## Sequential reveals with independent timing
 
@@ -66,7 +66,7 @@ Each element above has completely independent timing — each starts after its o
 
 ---
 
-# Chained Timing: After Previous
+## Chained Timing: After Previous
 
 ## Elements start when the previous one finishes
 
@@ -86,7 +86,7 @@ The timing chains automatically — no need to calculate delays manually.
 
 ---
 
-# Synchronized Timing: With Previous
+## Synchronized Timing: With Previous
 
 ## Elements animate simultaneously
 
@@ -108,7 +108,7 @@ All three animate in parallel, creating a coordinated reveal.
 
 <!-- tpres transition=slide-left dur=800 -->
 
-# Implicit Timing
+## Implicit Timing
 
 ## Timing without specifying an animation
 
@@ -120,7 +120,7 @@ is enough — no anim= needed.
 
 ---
 
-# Dramatic Pacing
+## Dramatic Pacing
 
 ## Build tension with careful timing
 
@@ -151,7 +151,7 @@ The delay creates dramatic pauses between reveals.
 
 <!-- tpres transition=morph dur=2000 -->
 
-# Magic Move in Action
+## Magic Move in Action
 
 <!-- tpres id:hero anim=fade-in dur=2000 delay=200 -->
 
@@ -170,7 +170,7 @@ This element also has id:stats, so it morphs from its previous position.
 
 <!-- tpres transition=slide-up dur=600 -->
 
-# Rapid-Fire Timing
+## Rapid-Fire Timing
 
 ## Fast, snappy transitions for dense content
 
@@ -197,7 +197,7 @@ without calculating delays manually.
 
 <!-- tpres transition=black dur=2500 -->
 
-# Cinematic Pacing
+## Cinematic Pacing
 
 ## Long, dramatic transitions
 
@@ -222,7 +222,7 @@ class CinematicReveal:
 
 ---
 
-# Combining Multiple Effects
+## Combining Multiple Effects
 
 ## Complex choreography is possible
 
@@ -255,7 +255,7 @@ No anim= needed — just dur= and start=with-previous.
 
 <!-- tpres transition=wipe dur=1000 -->
 
-# Timing Modes
+## Timing Modes
 
 ## PowerPoint-style timing control
 
@@ -307,7 +307,7 @@ All three animate simultaneously.
 
 <!-- tpres transition=fade dur=800 -->
 
-# TTE Effects Showcase
+## TTE Effects Showcase
 
 ## TerminalTextEffects provides 35+ creative animations
 
@@ -319,7 +319,7 @@ custom duration and delay.
 
 <!-- tpres transition=tte:matrix dur=3000 -->
 
-# Matrix Rain Effect
+## Matrix Rain Effect
 
 <!-- tpres anim=tte:decrypt dur=2000 delay=500 -->
 
@@ -337,7 +337,7 @@ Text appears as if burning into view with flame particles.
 
 <!-- tpres transition=tte:scattered dur=2500 -->
 
-# Scattered Assembly
+## Scattered Assembly
 
 <!-- tpres anim=tte:expand dur=1500 delay=300 -->
 
@@ -355,7 +355,7 @@ Text particles spray into position from a concentrated point.
 
 <!-- tpres transition=tte:wipe dur=2000 -->
 
-# Wipe and Slide Variants
+## Wipe and Slide Variants
 
 <!-- tpres anim=tte:sweep dur=1200 delay=200 -->
 
@@ -373,7 +373,7 @@ Text slides smoothly into its final position.
 
 <!-- tpres transition=tte:colorshift dur=2500 -->
 
-# Color and Light Effects
+## Color and Light Effects
 
 <!-- tpres anim=tte:spotlights dur=2000 delay=400 -->
 
@@ -391,7 +391,7 @@ A bright highlight sweeps across the text.
 
 <!-- tpres transition=tte:blackhole dur=3000 -->
 
-# Particle Effects
+## Particle Effects
 
 <!-- tpres anim=tte:bubbles dur=2000 delay=300 -->
 
@@ -409,7 +409,7 @@ Text appears through explosive firework particles.
 
 <!-- tpres transition=tte:thunderstorm dur=3500 -->
 
-# Atmospheric Effects
+## Atmospheric Effects
 
 <!-- tpres anim=tte:rain dur=2000 delay=400 -->
 
@@ -427,7 +427,7 @@ Text materializes from swirling smoke clouds.
 
 <!-- tpres transition=tte:vhstape dur=2500 -->
 
-# Retro and Glitch Effects
+## Retro and Glitch Effects
 
 <!-- tpres anim=tte:vhstape dur=1800 delay=300 -->
 
@@ -445,7 +445,7 @@ Digital glitch artifacts reveal the text with distortion.
 
 <!-- tpres transition=tte:beams dur=2000 -->
 
-# Geometric Effects
+## Geometric Effects
 
 <!-- tpres anim=tte:beams dur=1600 delay=200 -->
 
@@ -463,7 +463,7 @@ Expanding rings reveal the text from the center outward.
 
 <!-- tpres transition=tte:swarm dur=2500 -->
 
-# Swarm and Flow Effects
+## Swarm and Flow Effects
 
 <!-- tpres anim=tte:swarm dur=2000 delay=300 -->
 
@@ -479,7 +479,7 @@ Text appears through undulating wave motion.
 
 ---
 
-# Combining TTE with Custom Timing
+## Combining TTE with Custom Timing
 
 ## TTE effects respect all timing controls
 
@@ -502,7 +502,7 @@ class DramaticReveal:
 
 <!-- tpres transition=tte:matrix dur=3500 -->
 
-# TTE as Transitions
+## TTE as Transitions
 
 ## All TTE effects work as slide transitions
 
@@ -517,7 +517,7 @@ Text appears as if etched by a precision laser beam.
 
 ---
 
-# Available TTE Effects
+## Available TTE Effects
 
 ## Complete list (35 effects)
 
@@ -551,7 +551,7 @@ Text appears as if etched by a precision laser beam.
 
 <!-- tpres transition=fade dur=800 -->
 
-# FIGlet Text Styling
+## FIGlet Text Styling
 
 ## Large ASCII art text with pyfiglet
 
@@ -565,13 +565,13 @@ heading level (# through ######).
 
 <!-- tpres transition=fade dur=800 -->
 
-# FIGlet with Animation
+## FIGlet with Animation
 
 ## Combine FIGlet with entrance effects
 
 <!-- tpres anim=fade-in dur=1200 -->
 
-# ANIMATED TITLE
+## ANIMATED TITLE
 
 This heading fades in over 1.2 seconds while rendered in FIGlet style.
 
@@ -586,7 +586,7 @@ applies to all heading levels.
 
 <!-- tpres transition=slide-left dur=600 -->
 
-# FIGlet Fonts
+## FIGlet Fonts
 
 ## Customizing the ASCII art style
 
@@ -606,7 +606,7 @@ Fonts can also be loaded from custom .flf files in ~/.config/tpres/fonts/
 
 <!-- tpres transition=wipe dur=1000 -->
 
-# Summary: Directives
+## Summary: Directives
 
 ## What you can control
 
@@ -623,7 +623,7 @@ Fonts can also be loaded from custom .flf files in ~/.config/tpres/fonts/
 
 ---
 
-# Summary: Timing Modes
+## Summary: Timing Modes
 
 ## How animations coordinate
 
