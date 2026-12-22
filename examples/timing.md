@@ -549,7 +549,7 @@ Text appears as if etched by a precision laser beam.
 
 ---
 
-<!-- tpres transition=fade dur=800 -->
+<!-- tpres transition=fade dur=800 layout=title -->
 
 # FIGlet Text Styling
 
@@ -558,14 +558,12 @@ Text appears as if etched by a precision laser beam.
 tpres uses pyfiglet to render headings as large ASCII art. The font is
 configurable via the style's [typography] section.
 
-# TITLE SLIDE
-
 The heading above is rendered in FIGlet style. This works with any
 heading level (# through ######).
 
 ---
 
-<!-- tpres transition=fade dur=800 -->
+<!-- tpres transition=fade dur=800 layout=title -->
 
 # FIGlet with Animation
 
@@ -586,7 +584,7 @@ applies to all heading levels.
 
 ---
 
-<!-- tpres transition=slide-left dur=600 -->
+<!-- tpres transition=slide-left dur=600 layout=title -->
 
 # FIGlet Fonts
 
