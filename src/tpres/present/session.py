@@ -408,6 +408,7 @@ class Session:
         """
         now = self._now_ms()
         self._slide_entered_ms = now
+        self.ink.clear()  # clear ink on slide transition
         slide = self.deck.slides[index]
         self._frag_order = [i for i, el in enumerate(slide.elements) if el.anim is not None]
         self._frag_shown = 0
