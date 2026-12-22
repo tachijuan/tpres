@@ -305,44 +305,6 @@ All three animate simultaneously.
 
 ---
 
-<!-- tpres transition=wipe dur=1000 -->
-
-# Summary
-
-## What you can control
-
-**Per-slide:**
-- transition= — cut, fade, wipe, slide-left/right/up/down, black, white, morph, tte:*
-- dur= — transition duration in milliseconds (or s suffix for seconds)
-
-**Per-element:**
-- anim= — fade-in, slide-in, typewriter, tte:*
-- dur= — animation duration
-- delay= — delay before animation starts (independent mode only)
-- start= — independent | with-previous | after-previous
-- Combine with id= for Magic Move matching
-
-**Timing modes:**
-- independent (default) — delay from slide entry
-- with-previous — start at same time as previous element
-- after-previous — start after previous element completes
-
-**Defaults:**
-- Style [transition] section sets deck-wide defaults
-- Style [anim] section sets element animation defaults
-- Per-slide and per-element directives override style defaults
-
-## Try it yourself
-
-```bash
-tpres present examples/timing.md
-```
-
-Every timing value shown here is fully customizable. Create the
-pacing that matches your presentation style.
-
----
-
 <!-- tpres transition=fade dur=800 -->
 
 # TTE Effects Showcase
@@ -584,3 +546,40 @@ Text appears as if etched by a precision laser beam.
 
 **Special effects:**
 - tte:binarypath • tte:crumble • tte:randomsequence
+---
+
+<!-- tpres transition=wipe dur=1000 -->
+
+# Summary
+
+## What you can control
+
+**Per-slide:**
+- transition= — cut, fade, wipe, slide-left/right/up/down, black, white, morph, tte:*
+- dur= — transition duration in milliseconds (or s suffix for seconds)
+
+**Per-element:**
+- anim= — fade-in, slide-in, typewriter, tte:*
+- dur= — animation duration
+- delay= — delay before animation starts (independent mode only)
+- start= — independent | with-previous | after-previous
+- Combine with id= for Magic Move matching
+
+**Timing modes:**
+- independent (default) — delay from slide entry
+- with-previous — start at same time as previous element
+- after-previous — start after previous element completes
+
+**Defaults:**
+- Style [transition] section sets deck-wide defaults
+- Style [anim] section sets element animation defaults
+- Per-slide and per-element directives override style defaults
+
+## Try it yourself
+
+```bash
+tpres present examples/timing.md
+```
+
+Every timing value shown here is fully customizable. Create the
+pacing that matches your presentation style.
