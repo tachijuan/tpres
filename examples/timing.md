@@ -231,3 +231,247 @@ tpres present examples/timing.md
 
 Every timing value shown here is fully customizable. Create the
 pacing that matches your presentation style.
+
+---
+
+<!-- tpres transition=fade dur=800 -->
+
+# TTE Effects Showcase
+
+## TerminalTextEffects provides 35+ creative animations
+
+TTE effects work for both **transitions** (`transition=tte:<name>`) and
+**element animations** (`anim=tte:<name>`). Each effect can have its own
+custom duration and delay.
+
+---
+
+<!-- tpres transition=tte:matrix dur=1500 -->
+
+# Matrix Rain Effect
+
+<!-- tpres anim=tte:decrypt dur=2000 delay=500 -->
+
+## Decrypt effect
+
+Text appears character-by-character as if being decoded from a cipher.
+
+<!-- tpres anim=tte:burn dur=1800 delay=1500 -->
+
+### Burn effect
+
+Text appears as if burning into view with flame particles.
+
+---
+
+<!-- tpres transition=tte:scattered dur=1200 -->
+
+# Scattered Assembly
+
+<!-- tpres anim=tte:expand dur=1500 delay=300 -->
+
+## Expand effect
+
+Text expands outward from the center into place.
+
+<!-- tpres anim=tte:spray dur=1800 delay=800 -->
+
+### Spray effect
+
+Text particles spray into position from a concentrated point.
+
+---
+
+<!-- tpres transition=tte:wipe dur=1000 -->
+
+# Wipe and Slide Variants
+
+<!-- tpres anim=tte:sweep dur=1200 delay=200 -->
+
+## Sweep effect
+
+A sweeping motion reveals the text smoothly.
+
+<!-- tpres anim=tte:slide dur=1000 delay=600 -->
+
+### Slide effect
+
+Text slides smoothly into its final position.
+
+---
+
+<!-- tpres transition=tte:colorshift dur=1000 -->
+
+# Color and Light Effects
+
+<!-- tpres anim=tte:spotlights dur=2000 delay=400 -->
+
+## Spotlights effect
+
+Moving spotlights illuminate the text dynamically.
+
+<!-- tpres anim=tte:highlight dur=1500 delay=1200 -->
+
+### Highlight effect
+
+A bright highlight sweeps across the text.
+
+---
+
+<!-- tpres transition=tte:blackhole dur=1500 -->
+
+# Particle Effects
+
+<!-- tpres anim=tte:bubbles dur=2000 delay=300 -->
+
+## Bubbles effect
+
+Text emerges from floating bubble particles.
+
+<!-- tpres anim=tte:fireworks dur=2200 delay=1000 -->
+
+### Fireworks effect
+
+Text appears through explosive firework particles.
+
+---
+
+<!-- tpres transition=tte:thunderstorm dur=1800 -->
+
+# Atmospheric Effects
+
+<!-- tpres anim=tte:rain dur=2000 delay=400 -->
+
+## Rain effect
+
+Text appears through falling rain particles.
+
+<!-- tpres anim=tte:smoke dur=2200 delay=1200 -->
+
+### Smoke effect
+
+Text materializes from swirling smoke clouds.
+
+---
+
+<!-- tpres transition=tte:vhstape dur=1200 -->
+
+# Retro and Glitch Effects
+
+<!-- tpres anim=tte:vhstape dur=1800 delay=300 -->
+
+## VHS Tape effect
+
+Text appears with VHS tracking distortion and color bleed.
+
+<!-- tpres anim=tte:glitch dur=1500 delay=1000 -->
+
+### Glitch effect
+
+Digital glitch artifacts reveal the text with distortion.
+
+---
+
+<!-- tpres transition=tte:beams dur=1000 -->
+
+# Geometric Effects
+
+<!-- tpres anim=tte:beams dur=1600 delay=200 -->
+
+## Beams effect
+
+Text is revealed by converging light beams.
+
+<!-- tpres anim=tte:rings dur=1800 delay=700 -->
+
+### Rings effect
+
+Expanding rings reveal the text from the center outward.
+
+---
+
+<!-- tpres transition=tte:swarm dur=1200 -->
+
+# Swarm and Flow Effects
+
+<!-- tpres anim=tte:swarm dur=2000 delay=300 -->
+
+## Swarm effect
+
+Text particles swarm together to form the final shape.
+
+<!-- tpres anim=tte:waves dur=1800 delay=900 -->
+
+### Waves effect
+
+Text appears through undulating wave motion.
+
+---
+
+# Combining TTE with Custom Timing
+
+## TTE effects respect all timing controls
+
+<!-- tpres anim=tte:decrypt dur=3000 delay=1500 -->
+
+```python
+class DramaticReveal:
+    """
+    A 3-second decrypt effect with a 1.5-second delay.
+    
+    The TTE effect runs for the full duration you specify,
+    giving you precise control over pacing.
+    """
+    effect = "tte:decrypt"
+    duration_ms = 3000
+    delay_ms = 1500
+```
+
+---
+
+<!-- tpres transition=tte:matrix dur=2000 -->
+
+# TTE as Transitions
+
+## All TTE effects work as slide transitions
+
+Use `transition=te:<effect>` for any of the effects shown above.
+The entire slide is transformed by the effect.
+
+<!-- tpres anim=tte:laseretch dur=2500 delay=500 -->
+
+### Laser etch effect
+
+Text appears as if etched by a precision laser beam.
+
+---
+
+# Available TTE Effects
+
+## Complete list (35 effects)
+
+**Transitions & entrances:**
+- `tte:slide` • `tte:swipe` • `tte:wipe` • `tte:sweep`
+- `tte:expand` • `tte:spray` • `tte:scattered`
+
+**Text effects:**
+- `tte:decrypt` • `tte:typewriter` • `tte:print`
+- `tte:highlight` • `tte:colorshift` • `tte:errorcorrect`
+
+**Particle effects:**
+- `tte:bubbles` • `tte:fireworks` • `tte:swarm` • `tte:smoke`
+- `tte:rain` • `tte:snow` • `tte:beams` • `tte:spotlights`
+
+**Geometric effects:**
+- `tte:rings` • `tte:orbittingvolley` • `tte:bouncyballs`
+- `tte:middleout` • `tte:overflow` • `tte:pour`
+
+**Atmospheric effects:**
+- `tte:blackhole` • `tte:burn` • `tte:laseretch` • `tte:matrix`
+- `tte:thunderstorm` • `tte:unstable`
+
+**Retro/glitch effects:**
+- `tte:vhstape` • `tte:glitch` • `tte:synthgrid`
+
+**Special effects:**
+- `tte:binarypath` • `tte:crumble` • `tte:randomsequence`
