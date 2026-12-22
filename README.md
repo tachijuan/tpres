@@ -5,9 +5,24 @@ from any terminal — with transitions, animations, images (sixel/kitty/iTerm2 +
 universal half-block fallback), pluggable diagrams, style templates, laser/pen
 ink annotations, and asciinema-capturable playback.
 
-**Status:** v0.1.1. See [docs/PLAN.md](docs/PLAN.md) for the build plan,
-[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements, and
-[docs/walkthrough.md](docs/walkthrough.md) for a guided tour.
+**Status:** v0.1.6. Repository: <http://umbrel.local:8085/juan/tpres>.
+See [docs/PLAN.md](docs/PLAN.md) for the build plan,
+[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements,
+[docs/walkthrough.md](docs/walkthrough.md) for a guided tour, and
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md) for rendering diagnostics.
+
+## Releases
+
+- **v0.1.6** — stale inline images erased on slide changes (text slides after
+  image slides no longer keep the previous diagram burned in)
+- **v0.1.5** — image payloads emitted after all cell writes (iTerm2 was
+  clipping diagrams to their first lines)
+- **v0.1.4** — no half-block overdraw under protocol images
+- **v0.1.3** — iTerm2 detection when `TERM_PROGRAM` is empty (SSH/remote)
+- **v0.1.2** — iTerm2 payloads are PNG files; terminal detection through tmux
+- **v0.1.1** — diagram backends against real CLIs, indented code blocks,
+  iTerm2 framing fixes
+- **v0.1.0** — initial release
 
 ## Requirements
 
