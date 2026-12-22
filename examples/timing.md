@@ -549,7 +549,7 @@ Text appears as if etched by a precision laser beam.
 
 ---
 
-<!-- tpres transition=fade dur=800 layout=title -->
+<!-- tpres transition=fade dur=800 -->
 
 # FIGlet Text Styling
 
@@ -563,7 +563,7 @@ heading level (# through ######).
 
 ---
 
-<!-- tpres transition=fade dur=800 layout=title -->
+<!-- tpres transition=fade dur=800 -->
 
 # FIGlet with Animation
 
@@ -584,7 +584,7 @@ applies to all heading levels.
 
 ---
 
-<!-- tpres transition=slide-left dur=600 layout=title -->
+<!-- tpres transition=slide-left dur=600 -->
 
 # FIGlet Fonts
 

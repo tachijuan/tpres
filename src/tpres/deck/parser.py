@@ -705,8 +705,7 @@ def _build_deck(text: str, file: str, deck_dir: Path | None, fragment: bool = Fa
             slide = _parse_slide_block(
                 chunk, start_line + offset, file, deck_dir, diagnostics, fragment=fragment
             )
-            if slide.layout == "title":
-                _promote_first_heading(slide)
+            _promote_headings(slide)
             deck.slides.append(slide)
         except Exception as exc:  # defensive: never a bare traceback (FR-PARSE-10)
             diagnostics.append(
@@ -750,12 +749,15 @@ def _parse_size(value: str, file: str, diagnostics: list[Diagnostic]) -> tuple[i
     return int(match.group(1)), int(match.group(2))
 
 
-def _promote_first_heading(slide: Slide) -> None:
-    """Title layout: the first heading becomes a FIGLET element (FR-RENDER-08)."""
+def _promote_headings(slide: Slide) -> None:
+    """Promote level-1 headings to FIGLET elements (FR-RENDER-08).
+
+    All level-1 headings (# text) become FIGLET elements regardless of layout.
+    This allows large ASCII art text anywhere in the presentation.
+    """
     for element in slide.elements:
-        if element.level > 0:
+        if element.level == 1:
             element.kind = ElementKind.FIGLET
-            break
 
 
 def parse_text(
