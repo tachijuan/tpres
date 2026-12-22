@@ -48,7 +48,7 @@ creates rhythm in your presentation.
 
 # Element Animation Timing
 
-## Sequential reveals with custom timing
+## Sequential reveals with independent timing
 
 <!-- tpres anim=slide-in dur=600 delay=200 -->
 
@@ -62,7 +62,47 @@ creates rhythm in your presentation.
 
 ### Step 3: Typewriter effect (1200ms, 1.5s delay)
 
-Each element above has completely independent timing.
+Each element above has completely independent timing — each starts after its own delay from slide entry.
+
+---
+
+# Chained Timing: After Previous
+
+## Elements start when the previous one finishes
+
+<!-- tpres anim=fade-in dur=800 -->
+
+### Step 1: Fade in (800ms)
+
+<!-- tpres anim=slide-in dur=500 start=after-previous -->
+
+### Step 2: Slide in (starts at +800ms, after step 1 completes)
+
+<!-- tpres anim=typewriter dur=600 start=after-previous -->
+
+### Step 3: Typewriter (starts at +1300ms, after step 2 completes)
+
+The timing chains automatically — no need to calculate delays manually.
+
+---
+
+# Synchronized Timing: With Previous
+
+## Elements animate simultaneously
+
+<!-- tpres anim=fade-in dur=1200 -->
+
+### Element 1: Takes 1200ms
+
+<!-- tpres anim=slide-in dur=800 start=with-previous -->
+
+### Element 2: Starts with element 1 (both start at +0ms)
+
+<!-- tpres anim=typewriter dur=1500 start=with-previous -->
+
+### Element 3: Also starts with elements 1 and 2
+
+All three animate in parallel, creating a coordinated reveal.
 
 ---
 
@@ -134,23 +174,24 @@ This element also has id:stats, so it morphs from its previous position.
 
 ## Fast, snappy transitions for dense content
 
-<!-- tpres anim=fade-in dur=150 delay=50 -->
+<!-- tpres anim=fade-in dur=150 -->
 
 ### Bullet 1
 
-<!-- tpres anim=fade-in dur=150 delay=150 -->
+<!-- tpres anim=fade-in dur=150 start=after-previous -->
 
 ### Bullet 2
 
-<!-- tpres anim=fade-in dur=150 delay=250 -->
+<!-- tpres anim=fade-in dur=150 start=after-previous -->
 
 ### Bullet 3
 
-<!-- tpres anim=fade-in dur=150 delay=350 -->
+<!-- tpres anim=fade-in dur=150 start=after-previous -->
 
 ### Bullet 4
 
-Quick reveals with minimal delays create a snappy, modern feel.
+Quick reveals chained with after-previous create a snappy, modern feel
+without calculating delays manually.
 
 ---
 
@@ -185,30 +226,30 @@ class CinematicReveal:
 
 ## Complex choreography is possible
 
-<!-- tpres anim=slide-in dur=800 delay=200 -->
+<!-- tpres anim=slide-in dur=800 -->
 
 ### Left-to-right motion
 
-<!-- tpres anim=fade-in dur=1200 delay=600 -->
+<!-- tpres anim=fade-in dur=1200 start=after-previous -->
 
-### Cross-fade with extended duration
+### Cross-fade with extended duration (starts after motion completes)
 
-<!-- tpres anim=typewriter dur=1800 delay=1200 -->
+<!-- tpres anim=typewriter dur=1800 start=after-previous -->
 
-### Code reveal with maximum drama
+### Code reveal with maximum drama (starts after cross-fade completes)
 
 ```rust
 fn demonstrate_timing() -> &'static str {
-    // Each animation operates independently
+    // Each animation chains automatically
     "You control every moment"
 }
 ```
 
-<!-- tpres dur=600 delay=2500 -->
+<!-- tpres dur=600 start=with-previous -->
 
-### Simple fade with custom timing
+### Simple fade (starts with the code reveal)
 
-No anim= needed — just dur= and delay=.
+No anim= needed — just dur= and start=with-previous.
 
 ---
 
