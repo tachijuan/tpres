@@ -306,8 +306,14 @@ class Canvas:
         after it, even seconds later (field test matrix, v0.1.4). Each payload
         repositions the cursor to its own rect, so emitting last is
         position-safe.
+
+        The repaint opens with ``ESC[2J``: inline images persist in the
+        terminal across cell writes (writing spaces over an image's lines
+        does not remove it), so a repaint whose payload set shrank — e.g. a
+        text-only slide after an image slide — must erase the screen first
+        or the stale image survives (field report, v0.1.5 slide 6).
         """
-        out = bytearray(b"\x1b[H")
+        out = bytearray(b"\x1b[2J\x1b[H")
         current = ""  # active SGR sequence, "" means "unknown/reset"
         payloads = self._payload_rows(encoder)
         for y in range(self._height):

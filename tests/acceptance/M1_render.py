@@ -51,7 +51,7 @@ def main() -> int:
         session2.index = index
         frames_c.append(session2.current_canvas().render())
     check(frames_b == frames_c, "identical deck+style => identical frame bytes (NFR-05)")
-    check(all(f.startswith(b"\x1b[H") for f in frames_b), "frame 0 is a full repaint")
+    check(all(f.startswith(b"\x1b[2J\x1b[H") for f in frames_b), "frame 0 is a full repaint")
     check(all(b"38;2;" in f or b"\x1b[0m" in f for f in frames_b), "truecolor SGR present")
 
     # Status bar present on every slide (FR-NAV-04).

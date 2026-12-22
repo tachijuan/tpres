@@ -303,6 +303,40 @@ class TestRendererRepaintPolicy:
         assert delta == canvas.render(self._encoder())  # not an incremental diff
         assert b"\x1b_G" in delta
 
+    def test_image_to_no_image_full_repaint_with_erase(self) -> None:
+        """Regression (field report, v0.1.5 slide 6): moving from an image
+        slide to a text-only slide must full-repaint WITH a screen erase —
+        inline images persist in the terminal across cell writes, so a
+        diff-only frame leaves the stale image burned in. The old
+        repaint condition required the NEW canvas to carry payloads, so
+        image→none fell through to diff."""
+        from tpres.canvas.canvas import Canvas
+
+        renderer = Renderer(encoder=self._encoder("iterm2"))
+        with_image = Canvas(20, 6)
+        with_image.blit_image(gradient(4, 2), 2, 2, 4, 2)
+        text_only = Canvas(20, 6)
+        text_only.blit_text("hello", 1, 1)
+
+        renderer.draw(with_image, None)  # frame 0: image on screen
+        out = renderer.draw(text_only, with_image)
+        assert out.startswith(b"\x1b[2J")  # screen erased: stale image gone
+        assert out == text_only.render(self._encoder("iterm2"))  # full repaint
+
+    def test_no_image_to_no_image_stays_incremental(self) -> None:
+        # equal (empty) fingerprints must NOT force repaints every frame.
+        from tpres.canvas.canvas import Canvas
+
+        renderer = Renderer(encoder=self._encoder("iterm2"))
+        a = Canvas(20, 6)
+        a.blit_text("x", 0, 0)
+        b = a.copy()
+        b.blit_text("y", 5, 5)
+        renderer.draw(a, None)
+        out = renderer.draw(b, a)
+        assert not out.startswith(b"\x1b[2J")  # incremental diff, no erase
+        assert b"\x1b[6;6H" in out  # the changed cell is written
+
     def test_mid_morph_frames_diff_incrementally(self) -> None:
         # without_image_payloads() drops references so diffs stay minimal.
         from tpres.canvas.canvas import Canvas

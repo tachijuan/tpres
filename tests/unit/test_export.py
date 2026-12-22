@@ -95,7 +95,7 @@ class TestExportDeck:
     def test_frame_0_is_a_full_repaint(self) -> None:
         _, events = read_cast(io.BytesIO(_export()))
         assert events[0].t == 0.0
-        assert str(events[0].data).startswith("\x1b[H")
+        assert str(events[0].data).startswith("\x1b[2J\x1b[H")
 
     def test_event_times_are_monotonic_and_grid_paced(self) -> None:
         _, events = read_cast(io.BytesIO(_export(fps=10)))

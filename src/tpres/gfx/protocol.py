@@ -117,10 +117,18 @@ class Renderer:
     ``draw`` returns the bytes to write for one frame:
 
     - frame 0 (``prev is None``) → full repaint,
-    - frames whose image payload set is new or changed vs *prev* → full
-      repaint (a freshly emitted payload needs a resynced screen),
+    - frames whose image payload set differs from *prev* in ANY way — new,
+      changed, **or removed** — → full repaint. The comparison is on the
+      fingerprint itself: moving image→no-image changes it (one entry vs
+      none), and requiring the new canvas to carry payloads (the old
+      condition) let stale inline images survive a slide change to a
+      text-only slide (field report, v0.1.5 slide 6).
     - otherwise → minimal diff; an unchanged payload persists in the
       terminal and is not re-emitted (FR-RENDER-06).
+
+    Full repaints start with a screen erase (:meth:`Canvas.render`), so
+    terminal-resident inline images from the previous payload set do not
+    persist under the new frame.
     """
 
     encoder: FrameEncoder
@@ -130,7 +138,6 @@ class Renderer:
             return canvas.render(self.encoder)
         if (
             self.encoder.protocol is not None
-            and canvas.image_payloads()
             and canvas.payload_fingerprint() != prev.payload_fingerprint()
         ):
             return canvas.render(self.encoder)

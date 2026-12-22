@@ -84,11 +84,13 @@ class TestCanvasBasics:
 
 
 class TestRenderAndDiff:
-    def test_render_starts_with_home_and_is_deterministic(self) -> None:
+    def test_render_starts_with_erase_and_is_deterministic(self) -> None:
         canvas = Canvas(8, 2)
         canvas.blit_text("hello", 0, 0, TextStyle(fg=(1, 2, 3)))
         first = canvas.render()
-        assert first.startswith(b"\x1b[H")
+        # ESC[2J first: inline images persist across cell writes, so every
+        # repaint erases the screen before drawing (field report, v0.1.5).
+        assert first.startswith(b"\x1b[2J\x1b[H")
         assert b"38;2;1;2;3" in first
         assert canvas.render() == first  # NFR-05 determinism
 
