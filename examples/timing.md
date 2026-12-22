@@ -80,7 +80,7 @@ This element uses the default fade-in animation with custom timing:
 
 ## Build tension with careful timing
 
-<!-- tpres anim=fade-in dur=200 delay=300 -->
+<!-- tpres id:hero anim=fade-in dur=200 delay=300 -->
 
 ### A quick reveal
 
@@ -97,7 +97,7 @@ function buildAnticipation() {
 }
 ```
 
-<!-- tpres anim=slide-in dur=400 delay=3500 -->
+<!-- tpres id:stats anim=slide-in dur=400 delay=3500 -->
 
 ### The punchline (400ms, 3.5s delay)
 
@@ -105,20 +105,22 @@ The delay creates dramatic pauses between reveals.
 
 ---
 
-<!-- tpres transition=morph dur=1500 -->
+<!-- tpres transition=morph dur=2000 -->
 
-# Magic Move Timing
+# Magic Move in Action
 
-<!-- tpres id:hero anim=fade-in dur=1800 delay=300 -->
+<!-- tpres id:hero anim=fade-in dur=2000 delay=200 -->
 
-## Elements can morph between slides
+## The same element morphs smoothly
 
-<!-- tpres id:stats anim=fade-in dur=1000 delay=800 -->
+Watch how this heading smoothly transitions from the previous slide.
+The `id:hero` element persists and animates across the slide change.
 
-### Statistics appear with their own timing
+<!-- tpres id:stats anim=fade-in dur=1500 delay=600 -->
 
-When elements have matching `id=` directives, they can morph
-smoothly between slides with Magic Move transitions.
+### Stats now appear with new styling
+
+This element also has `id:stats`, so it morphs from its previous position.
 
 ---
 
@@ -250,7 +252,7 @@ custom duration and delay.
 
 ---
 
-<!-- tpres transition=tte:matrix dur=1500 -->
+<!-- tpres transition=tte:matrix dur=3000 -->
 
 # Matrix Rain Effect
 
@@ -268,7 +270,7 @@ Text appears as if burning into view with flame particles.
 
 ---
 
-<!-- tpres transition=tte:scattered dur=1200 -->
+<!-- tpres transition=tte:scattered dur=2500 -->
 
 # Scattered Assembly
 
@@ -286,7 +288,7 @@ Text particles spray into position from a concentrated point.
 
 ---
 
-<!-- tpres transition=tte:wipe dur=1000 -->
+<!-- tpres transition=tte:wipe dur=2000 -->
 
 # Wipe and Slide Variants
 
@@ -304,7 +306,7 @@ Text slides smoothly into its final position.
 
 ---
 
-<!-- tpres transition=tte:colorshift dur=1000 -->
+<!-- tpres transition=tte:colorshift dur=2500 -->
 
 # Color and Light Effects
 
@@ -322,7 +324,7 @@ A bright highlight sweeps across the text.
 
 ---
 
-<!-- tpres transition=tte:blackhole dur=1500 -->
+<!-- tpres transition=tte:blackhole dur=3000 -->
 
 # Particle Effects
 
@@ -340,7 +342,7 @@ Text appears through explosive firework particles.
 
 ---
 
-<!-- tpres transition=tte:thunderstorm dur=1800 -->
+<!-- tpres transition=tte:thunderstorm dur=3500 -->
 
 # Atmospheric Effects
 
@@ -358,7 +360,7 @@ Text materializes from swirling smoke clouds.
 
 ---
 
-<!-- tpres transition=tte:vhstape dur=1200 -->
+<!-- tpres transition=tte:vhstape dur=2500 -->
 
 # Retro and Glitch Effects
 
@@ -376,7 +378,7 @@ Digital glitch artifacts reveal the text with distortion.
 
 ---
 
-<!-- tpres transition=tte:beams dur=1000 -->
+<!-- tpres transition=tte:beams dur=2000 -->
 
 # Geometric Effects
 
@@ -394,7 +396,7 @@ Expanding rings reveal the text from the center outward.
 
 ---
 
-<!-- tpres transition=tte:swarm dur=1200 -->
+<!-- tpres transition=tte:swarm dur=2500 -->
 
 # Swarm and Flow Effects
 
@@ -433,7 +435,7 @@ class DramaticReveal:
 
 ---
 
-<!-- tpres transition=tte:matrix dur=2000 -->
+<!-- tpres transition=tte:matrix dur=3500 -->
 
 # TTE as Transitions
 
