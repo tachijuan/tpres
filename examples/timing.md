@@ -118,13 +118,13 @@ The delay creates dramatic pauses between reveals.
 ## The same element morphs smoothly
 
 Watch how this heading smoothly transitions from the previous slide.
-The `id:hero` element persists and animates across the slide change.
+The id:hero element persists and animates across the slide change.
 
 <!-- tpres id:stats anim=fade-in dur=1500 delay=600 -->
 
 ### Stats now appear with new styling
 
-This element also has `id:stats`, so it morphs from its previous position.
+This element also has id:stats, so it morphs from its previous position.
 
 ---
 
@@ -208,7 +208,7 @@ fn demonstrate_timing() -> &'static str {
 
 ### Simple fade with custom timing
 
-No `anim=` needed — just `dur=` and `delay=`.
+No anim= needed — just dur= and delay=.
 
 ---
 
@@ -219,18 +219,18 @@ No `anim=` needed — just `dur=` and `delay=`.
 ## What you can control
 
 **Per-slide:**
-- `transition=` — cut, fade, wipe, slide-left/right/up/down, black, white, morph, tte:*
-- `dur=` — transition duration in milliseconds (or `s` suffix for seconds)
+- transition= — cut, fade, wipe, slide-left/right/up/down, black, white, morph, tte:*
+- dur= — transition duration in milliseconds (or s suffix for seconds)
 
 **Per-element:**
-- `anim=` — fade-in, slide-in, typewriter, tte:*
-- `dur=` — animation duration
-- `delay=` — delay before animation starts
-- Combine with `id=` for Magic Move matching
+- anim= — fade-in, slide-in, typewriter, tte:*
+- dur= — animation duration
+- delay= — delay before animation starts
+- Combine with id= for Magic Move matching
 
 **Defaults:**
-- Style `[transition]` section sets deck-wide defaults
-- Style `[anim]` section sets element animation defaults
+- Style [transition] section sets deck-wide defaults
+- Style [anim] section sets element animation defaults
 - Per-slide and per-element directives override style defaults
 
 ## Try it yourself
@@ -250,8 +250,8 @@ pacing that matches your presentation style.
 
 ## TerminalTextEffects provides 35+ creative animations
 
-TTE effects work for both **transitions** (`transition=tte:<name>`) and
-**element animations** (`anim=tte:<name>`). Each effect can have its own
+TTE effects work for both **transitions** (transition=tte:<name>) and
+**element animations** (anim=tte:<name>). Each effect can have its own
 custom duration and delay.
 
 ---
@@ -445,7 +445,7 @@ class DramaticReveal:
 
 ## All TTE effects work as slide transitions
 
-Use `transition=te:<effect>` for any of the effects shown above.
+Use transition=te:<effect> for any of the effects shown above.
 The entire slide is transformed by the effect.
 
 <!-- tpres anim=tte:laseretch dur=2500 delay=500 -->
@@ -461,27 +461,27 @@ Text appears as if etched by a precision laser beam.
 ## Complete list (35 effects)
 
 **Transitions & entrances:**
-- `tte:slide` • `tte:swipe` • `tte:wipe` • `tte:sweep`
-- `tte:expand` • `tte:spray` • `tte:scattered`
+- tte:slide • tte:swipe • tte:wipe • tte:sweep
+- tte:expand • tte:spray • tte:scattered
 
 **Text effects:**
-- `tte:decrypt` • `tte:typewriter` • `tte:print`
-- `tte:highlight` • `tte:colorshift` • `tte:errorcorrect`
+- tte:decrypt • tte:typewriter • tte:print
+- tte:highlight • tte:colorshift • tte:errorcorrect
 
 **Particle effects:**
-- `tte:bubbles` • `tte:fireworks` • `tte:swarm` • `tte:smoke`
-- `tte:rain` • `tte:snow` • `tte:beams` • `tte:spotlights`
+- tte:bubbles • tte:fireworks • tte:swarm • tte:smoke
+- tte:rain • tte:snow • tte:beams • tte:spotlights
 
 **Geometric effects:**
-- `tte:rings` • `tte:orbittingvolley` • `tte:bouncyballs`
-- `tte:middleout` • `tte:overflow` • `tte:pour`
+- tte:rings • tte:orbittingvolley • tte:bouncyballs
+- tte:middleout • tte:overflow • tte:pour
 
 **Atmospheric effects:**
-- `tte:blackhole` • `tte:burn` • `tte:laseretch` • `tte:matrix`
-- `tte:thunderstorm` • `tte:unstable`
+- tte:blackhole • tte:burn • tte:laseretch • tte:matrix
+- tte:thunderstorm • tte:unstable
 
 **Retro/glitch effects:**
-- `tte:vhstape` • `tte:glitch` • `tte:synthgrid`
+- tte:vhstape • tte:glitch • tte:synthgrid
 
 **Special effects:**
-- `tte:binarypath` • `tte:crumble` • `tte:randomsequence`
+- tte:binarypath • tte:crumble • tte:randomsequence
