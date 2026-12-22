@@ -32,7 +32,7 @@ _KEY_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*[=:]\s*")
 _NEXT_KEY_RE = re.compile(r"\s+([A-Za-z_][A-Za-z0-9_]*)\s*[=:]")
 _BARE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)")
 
-ELEMENT_KEYS = frozenset({"id", "x", "y", "w", "h", "anim", "dur", "delay", "opacity", "fit"})
+ELEMENT_KEYS = frozenset({"id", "x", "y", "w", "h", "anim", "dur", "delay", "start", "opacity", "fit"})
 SLIDE_KEYS = frozenset({"layout", "transition", "dur", "notes", "skip"})
 DECK_KEYS = frozenset({"include"})
 
@@ -164,6 +164,15 @@ def apply_element_directives(
             duration = _parse_duration(value, loc, diagnostics)
             if duration is not None:
                 anim_parts["dur_ms" if key == "dur" else "delay_ms"] = duration
+        elif key == "start":
+            if value not in ("independent", "with-previous", "after-previous"):
+                _warn(
+                    diagnostics,
+                    loc,
+                    f"unknown start mode {value!r} (expected: independent, with-previous, after-previous)",
+                )
+            else:
+                anim_parts["start"] = value
         elif key == "opacity":
             try:
                 number = float(value)
@@ -196,6 +205,7 @@ def apply_element_directives(
             name=str(anim_parts["name"]),
             dur_ms=anim_parts.get("dur_ms"),  # type: ignore[arg-type]
             delay_ms=anim_parts.get("delay_ms"),  # type: ignore[arg-type]
+            start=str(anim_parts.get("start", "independent")),
         )
     elif "dur_ms" in anim_parts or "delay_ms" in anim_parts:
         element.anim = AnimSpec(

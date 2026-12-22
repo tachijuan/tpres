@@ -412,9 +412,10 @@ class Session:
         slide = self.deck.slides[index]
         self._frag_order = [i for i, el in enumerate(slide.elements) if el.anim is not None]
         self._frag_shown = 0
-        self._frag_revealed_at = [
-            self._scheduled_reveal_ms(order) for order in range(len(self._frag_order))
-        ]
+        # Calculate reveal times iteratively (each may depend on previous)
+        self._frag_revealed_at = []
+        for order in range(len(self._frag_order)):
+            self._frag_revealed_at.append(self._scheduled_reveal_ms(order))
         transition = self.transition_for(slide)
         self._transition = None
         self._morph = None
@@ -499,16 +500,47 @@ class Session:
     def _scheduled_reveal_ms(self, order: int) -> float:
         """Wall-clock ms at which fragment *order* reveals on slide entry.
 
-        Fragments reveal per their ``delay=`` directive (style default via
-        ``[anim] delay_ms`` — FR-ANIM-03 sequencing is author-controlled);
-        ``N`` pulls a fragment forward.
+        Three timing modes (FR-ANIM-03):
+        - "independent": delay from slide entry (default)
+        - "with-previous": start at same time as previous fragment
+        - "after-previous": start after previous fragment completes
+
+        ``N`` pulls a fragment forward regardless of mode.
         """
         element = self.slide.elements[self._frag_order[order]]
-        if element.anim and element.anim.delay_ms is not None:
-            delay = element.anim.delay_ms
+
+        # First fragment always starts from slide entry
+        if order == 0:
+            if element.anim and element.anim.delay_ms is not None:
+                delay = element.anim.delay_ms
+            else:
+                delay = self.style.anim.delay_ms
+            return self._slide_entered_ms + delay
+
+        # Get the previous fragment's timing
+        prev_element = self.slide.elements[self._frag_order[order - 1]]
+        prev_start = self._frag_revealed_at[order - 1]
+        prev_dur = self._fragment_dur_ms(order - 1)
+        prev_end = prev_start + prev_dur
+
+        # Determine this fragment's start mode
+        start_mode = "independent"
+        if element.anim:
+            start_mode = element.anim.start
+
+        if start_mode == "with-previous":
+            # Start at the same time as previous fragment
+            return prev_start
+        elif start_mode == "after-previous":
+            # Start after previous fragment completes
+            return prev_end
         else:
-            delay = self.style.anim.delay_ms
-        return self._slide_entered_ms + delay
+            # Independent: delay from slide entry
+            if element.anim and element.anim.delay_ms is not None:
+                delay = element.anim.delay_ms
+            else:
+                delay = self.style.anim.delay_ms
+            return self._slide_entered_ms + delay
 
     def _fragment_dur_ms(self, order: int) -> int:
         element = self.slide.elements[self._frag_order[order]]

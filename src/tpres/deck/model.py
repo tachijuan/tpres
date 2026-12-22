@@ -51,11 +51,12 @@ class Rect:
 
 @dataclass(frozen=True)
 class AnimSpec:
-    """Per-element entrance animation (FR-PARSE-05: anim/dur/delay)."""
+    """Per-element entrance animation (FR-PARSE-05: anim/dur/delay/start)."""
 
     name: str
     dur_ms: int | None = None
     delay_ms: int | None = None
+    start: str = "independent"  # "independent" | "with-previous" | "after-previous"
 
 
 @dataclass(frozen=True)

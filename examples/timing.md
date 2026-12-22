@@ -214,6 +214,58 @@ No anim= needed — just dur= and delay=.
 
 <!-- tpres transition=wipe dur=1000 -->
 
+# Timing Modes
+
+## PowerPoint-style timing control
+
+**Independent** (default) — each element starts after its own delay from slide entry:
+
+<!-- tpres anim=fade-in dur=500 delay=200 -->
+
+### Element 1: starts at +200ms
+
+<!-- tpres anim=slide-in dur=400 delay=600 -->
+
+### Element 2: starts at +600ms (independent of element 1)
+
+---
+
+**After Previous** — starts when the previous element finishes:
+
+<!-- tpres anim=fade-in dur=800 -->
+
+### Element 1: takes 800ms
+
+<!-- tpres anim=slide-in dur=500 start=after-previous -->
+
+### Element 2: starts at +800ms (after element 1 completes)
+
+<!-- tpres anim=typewriter dur=600 start=after-previous -->
+
+### Element 3: starts at +1300ms (after element 2 completes)
+
+---
+
+**With Previous** — starts at the same time as the previous element:
+
+<!-- tpres anim=fade-in dur=1000 -->
+
+### Element 1: takes 1000ms
+
+<!-- tpres anim=slide-in dur=800 start=with-previous -->
+
+### Element 2: starts at +0ms (with element 1)
+
+<!-- tpres anim=typewriter dur=1200 start=with-previous -->
+
+### Element 3: also starts at +0ms (with elements 1 and 2)
+
+All three animate simultaneously.
+
+---
+
+<!-- tpres transition=wipe dur=1000 -->
+
 # Summary
 
 ## What you can control
@@ -225,8 +277,14 @@ No anim= needed — just dur= and delay=.
 **Per-element:**
 - anim= — fade-in, slide-in, typewriter, tte:*
 - dur= — animation duration
-- delay= — delay before animation starts
+- delay= — delay before animation starts (independent mode only)
+- start= — independent | with-previous | after-previous
 - Combine with id= for Magic Move matching
+
+**Timing modes:**
+- independent (default) — delay from slide entry
+- with-previous — start at same time as previous element
+- after-previous — start after previous element completes
 
 **Defaults:**
 - Style [transition] section sets deck-wide defaults
