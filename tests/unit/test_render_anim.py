@@ -167,6 +167,60 @@ class TestEntranceEffects:
         assert partial.render() != full.render()
 
 
+class TestInlineStyleBlits:
+    """The animated/placed blit path also lays styled runs out left-to-right.
+
+    ``_blit_element`` (flow) and ``_blit_lines`` (placed elements) are separate
+    loops; both used to blit every styled run of a line at the same x, so a
+    mixed-style line collapsed to its last run.
+    """
+
+    MARKDOWN = "Plain **bold** `code` tail\n"
+
+    def _line(self, canvas, needle: str = "Plain") -> str:
+        # The status bar echoes the slide title, so search content rows only.
+        rows = canvas.text_grid().splitlines()[:-1]
+        return next(line for line in rows if needle in line)
+
+    def test_placed_mixed_style_line_renders_in_order(self) -> None:
+        """The placed-element path (``_blit_lines``) keeps every run."""
+        deck = parse_text("<!-- tpres x=0 y=0 w=80 h=30 -->\n\n" + self.MARKDOWN, file="t.md")
+        renderer = _renderer()
+        canvas = renderer.render(deck, deck.slides[0], 0)
+        assert self._line(canvas).strip() == "Plain bold code tail"
+
+    def test_placed_line_is_clipped_at_the_box_width(self) -> None:
+        """Runs advance the cursor but never spill past the element's box."""
+        deck = parse_text("<!-- tpres x=0 y=0 w=8 h=30 -->\n\n" + self.MARKDOWN, file="t.md")
+        renderer = _renderer()
+        canvas = renderer.render(deck, deck.slides[0], 0)
+        rows = canvas.text_grid().splitlines()[:-1]  # drop the status bar
+        content = next(row for row in rows if row.strip())
+        # 8% of the content width is three columns: the line is cut inside
+        # the first run and no later run is painted.
+        assert content.strip() == "Pla"
+        assert "bold" not in "\n".join(rows)
+        assert "tail" not in "\n".join(rows)
+
+    def test_mixed_style_full_reveal_matches_static(self) -> None:
+        deck = parse_text("<!-- tpres anim=fade-in dur=200 -->\n\n" + self.MARKDOWN, file="t.md")
+        renderer = _renderer()
+        slide = deck.slides[0]
+        settled = renderer.render_anim(deck, slide, 0, reveals={0: 1.0})
+        assert settled.text_grid() == renderer.render(deck, slide, 0).text_grid()
+
+    def test_typewriter_prefix_is_contiguous_across_runs(self) -> None:
+        """A partial typewriter reveal spans run boundaries without gaps."""
+        deck = parse_text("<!-- tpres anim=typewriter dur=200 -->\n\n" + self.MARKDOWN, file="t.md")
+        renderer = _renderer()
+        slide = deck.slides[0]
+        # 20 characters in total; 40% reveals the first 8: "Plain " + "bo".
+        partial = self._line(renderer.render_anim(deck, slide, 0, reveals={0: 0.4}))
+        assert partial.strip() == "Plain bo"
+        settled = self._line(renderer.render_anim(deck, slide, 0, reveals={0: 1.0}))
+        assert settled.strip() == "Plain bold code tail"
+
+
 class TestLayoutStability:
     def test_hidden_elements_still_reserve_space(self) -> None:
         """Revealing a later fragment never shifts earlier content."""

@@ -5,7 +5,7 @@ from any terminal — with transitions, animations, images (sixel/kitty/iTerm2 +
 universal half-block fallback), pluggable diagrams, style templates, laser/pen
 ink annotations, and asciinema-capturable playback.
 
-**Status:** v0.1.7. Repository: <http://umbrel.local:8085/juan/tpres>.
+**Status:** v0.3.5. Repository: <http://umbrel.local:8085/juan/tpres>.
 See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements,
 [docs/walkthrough.md](docs/walkthrough.md) for a guided tour, and
@@ -13,6 +13,15 @@ See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 
 ## Releases
 
+- **v0.3.5** — mixed-style paragraphs render every styled run instead of
+  overwriting themselves at the element's x (both the flow and placed blit
+  paths); list items parse inline `**bold**`/`` `code` `` spans like paragraphs
+- **v0.3.4** — spec-compliant asciicast v2 exports (`[time, "o", data]` events,
+  integer header timestamp) that `asciinema` and `agg` accept
+- **v0.3.3** — TTE transitions animate screen-filling placeholder text
+- **v0.3.2** — FIGlet titles formatted to the canvas width (`pyfiglet -w`)
+- **v0.3.0** — full-terminal canvas with size requests and live resize
+- **v0.2.1** — FIGlet renders for all level-1 headings
 - **v0.1.7** — style-configurable animation timing (`[anim]` section)
 - **v0.1.6** — stale inline images erased on slide changes (text slides after
   image slides no longer keep the previous diagram burned in)

@@ -164,6 +164,22 @@ class TestInlineParsing:
         assert any("bold" in s.text for s in bold_spans)
         assert "Use" in text.text and "words" in text.text
 
+    def test_list_items_parse_inline_styles(self) -> None:
+        """FR-PARSE-07 applies inside bullets, not just paragraphs."""
+        deck = parse_text("- one **bold** item\n- two `code` here\n")
+        text = next(el for el in deck.slides[0].elements if el.kind is ElementKind.TEXT)
+        assert any(s.bold and s.text == "bold" for s in text.spans)
+        assert any(s.code and s.text == "code" for s in text.spans)
+        # Bullets keep their marker and each item stays on its own line.
+        assert text.text == "- one bold item\n- two code here"
+        assert "*" not in text.text and "`" not in text.text
+
+    def test_list_item_with_image_stays_literal(self) -> None:
+        """An inline image never splits a bullet; the line is kept verbatim."""
+        deck = parse_text("- see ![the pic](pic.png)\n")
+        text = next(el for el in deck.slides[0].elements if el.kind is ElementKind.TEXT)
+        assert text.text == "- see ![the pic](pic.png)"
+
 
 class TestErrorPaths:
     def test_unreadable_file_is_placeholder_deck(self, tmp_path: Path) -> None:

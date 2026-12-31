@@ -486,8 +486,10 @@ class SlideRenderer:
             return
         x, lines, opacity = _apply_entrance(element, x, lines, progress)
         for row, runs in enumerate(lines):
+            col = x
             for text, style in runs:
-                canvas.blit_text(text, x, y + row, self._on_bg(style), opacity=opacity)
+                canvas.blit_text(text, col, y + row, self._on_bg(style), opacity=opacity)
+                col += len(text)
         self._tte_overlay(canvas, element, x, y, lines, progress)
 
     def _placeholder_label(self, element: Element) -> str:
@@ -742,8 +744,17 @@ class SlideRenderer:
         """
         x, lines, opacity = _apply_entrance(element, x, lines, progress)
         for row, runs in enumerate(lines):
+            col = x
             for text, style in runs:
-                canvas.blit_text(text[:width], x, y + row, self._on_bg(style), opacity=opacity)
+                # Runs are laid out left-to-right: each blit advances the
+                # cursor by the previous run's width, and the row is clipped
+                # at the element's box width (FR-PARSE-07 mixed styling).
+                remaining = width - (col - x)
+                if remaining <= 0:
+                    break
+                piece = text[:remaining]
+                canvas.blit_text(piece, col, y + row, self._on_bg(style), opacity=opacity)
+                col += len(piece)
         self._tte_overlay(canvas, element, x, y, lines, progress)
 
     def _tte_overlay(

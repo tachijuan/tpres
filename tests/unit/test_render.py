@@ -175,3 +175,80 @@ class TestSlideRendering:
         first = renderer.render(deck, deck.slides[0], 0).render()
         second = renderer.render(deck, deck.slides[0], 0).render()
         assert first == second  # NFR-05
+
+
+class TestInlineStyleBlits:
+    """A styled line lays its runs out left-to-right (FR-PARSE-07 + FR-RENDER).
+
+    Every run of a line used to blit at the element's own x, so a paragraph
+    mixing plain text with ``**bold``/`` `code` `` spans overwrote itself and
+    only the last run survived.
+    """
+
+    MARKDOWN = "Plain **bold** `code` tail\n"
+
+    def _canvas(self, markdown: str = MARKDOWN, width: int = 60, height: int = 16):
+        deck = parse_text(markdown, file="t.md")
+        return SlideRenderer(width, height).render(deck, deck.slides[0], 0)
+
+    @staticmethod
+    def _row_of(canvas, needle: str) -> tuple[int, list[str]]:
+        lines = canvas.text_grid().splitlines()
+        return next(y for y, line in enumerate(lines) if needle in line), lines
+
+    def test_mixed_style_segments_render_in_order(self) -> None:
+        canvas = self._canvas()
+        row, lines = self._row_of(canvas, "Plain")
+        # All four segments are visible, adjacent, in source order — no run
+        # overwrites the previous one and no marker text leaks through.
+        assert lines[row].strip() == "Plain bold code tail"
+
+    def test_mixed_style_runs_keep_their_styles_at_their_columns(self) -> None:
+        canvas = self._canvas()
+        row, lines = self._row_of(canvas, "Plain")
+        base = lines[row].index("Plain")
+        assert not canvas.get(base, row).attrs & Attrs.BOLD  # "Plain" is plain
+        # Columns are relative to the element's x: "Plain " is six columns,
+        # so the bold run sits at base+6 and the code span at base+11.
+        bold_at = base + 6
+        assert lines[row][bold_at : bold_at + 4] == "bold"
+        for offset in range(4):
+            assert canvas.get(bold_at + offset, row).attrs & Attrs.BOLD
+        code_at = base + 11
+        assert lines[row][code_at : code_at + 4] == "code"
+        for offset in range(4):
+            assert canvas.get(code_at + offset, row).attrs  # the code span is styled
+        tail_at = base + 16
+        assert lines[row][tail_at : tail_at + 4] == "tail"
+        assert not canvas.get(tail_at, row).attrs  # trailing text is plain
+
+    def test_wrapped_mixed_style_paragraph_keeps_word_order(self) -> None:
+        grid = render("Alpha **beta gamma** delta epsilon zeta eta theta\n", width=30, height=16)
+        words = [word for line in grid.splitlines() for word in line.split()]
+        # Content words in source order (the status bar follows them).
+        assert words[:8] == [
+            "Alpha",
+            "beta",
+            "gamma",
+            "delta",
+            "epsilon",
+            "zeta",
+            "eta",
+            "theta",
+        ]
+        assert "*" not in grid  # no literal bold markers survive wrapping
+
+    def test_list_bullet_renders_inline_styles(self) -> None:
+        grid = render("- one **bold** item\n- two `code` here\n")
+        bold_line = next(line for line in grid.splitlines() if "one" in line)
+        code_line = next(line for line in grid.splitlines() if "two" in line)
+        assert bold_line.strip() == "- one bold item"
+        assert code_line.strip() == "- two code here"
+
+    def test_list_bullet_bold_is_styled_not_literal(self) -> None:
+        canvas = self._canvas("- one **bold** item\n")
+        row, lines = self._row_of(canvas, "one")
+        base = lines[row].index("bold")
+        assert "*" not in lines[row]
+        for offset in range(4):
+            assert canvas.get(base + offset, row).attrs & Attrs.BOLD

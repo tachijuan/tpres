@@ -237,6 +237,30 @@ def _parse_inline(text: str) -> list[object]:
     return items
 
 
+def _list_spans(list_items: list[str]) -> list[Span]:
+    """Parse inline markup inside list items into styled spans (FR-PARSE-07).
+
+    Bullets keep their literal "- "/"1. " marker text; the item *content* is
+    parsed exactly like a paragraph, so bold and code spans inside a bullet
+    render styled instead of verbatim. Items stay one element and are joined
+    with newlines (the renderer wraps each line separately).
+
+    An item containing an inline image degrades to verbatim text: images are
+    split into their own IMAGE elements only at block level, and a bullet is
+    never split into several elements.
+    """
+    spans: list[Span] = []
+    for index, raw in enumerate(list_items):
+        items = _merge_spans(_parse_inline(raw))
+        if any(not isinstance(item, Span) for item in items):
+            spans.append(Span(text=raw))  # image in a bullet: keep it literal
+            continue
+        spans.extend(items)
+        if index < len(list_items) - 1:
+            spans.append(Span(text="\n"))
+    return spans
+
+
 def _merge_spans(items: list[object]) -> list[object]:
     """Merge adjacent same-style spans into single spans."""
     merged: list[object] = []
@@ -297,9 +321,11 @@ def _parse_slide_block(
     def flush_list() -> None:
         nonlocal list_items, list_line, pending
         if list_items:
+            spans = _list_spans(list_items)
             element = Element(
                 kind=ElementKind.TEXT,
-                text="\n".join(list_items),
+                text="".join(span.text for span in spans),
+                spans=spans,
                 file=file,
                 line=list_line,
             )
