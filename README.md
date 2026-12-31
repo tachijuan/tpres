@@ -1,11 +1,16 @@
 # tpres
 
+[![tpres sizzle reel](sizzle.gif)](examples/gallery.md)
+
 A TUI-driven presentation engine: write slides in extended markdown, present them
 from any terminal — with transitions, animations, images (sixel/kitty/iTerm2 +
 universal half-block fallback), pluggable diagrams, style templates, laser/pen
 ink annotations, and asciinema-capturable playback.
 
-**Status:** v0.3.5. Repository: <http://umbrel.local:8085/juan/tpres>.
+**Status:** v0.3.5. Repository: <https://github.com/tachijuan/tpres> (also on
+the internal Gitea). The GIF above is tpres presenting its own
+[feature gallery](examples/gallery.md) — see
+[docs/walkthrough.md](docs/walkthrough.md) to make your own.
 See [docs/PLAN.md](docs/PLAN.md) for the build plan,
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements,
 [docs/walkthrough.md](docs/walkthrough.md) for a guided tour, and
